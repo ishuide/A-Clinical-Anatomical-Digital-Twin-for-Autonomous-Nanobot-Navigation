@@ -62,4 +62,3 @@ If you use this project in your research, please cite:
 > *Cardio-Env: A Clinical-Anatomical Digital Twin for Autonomous Nanobot Navigation in Segmented Heart Geometry and Coronary Arteries (2026).*
 
 ---
-**Developed with assistance from Google DeepMind (Antigravity).**
