@@ -1,0 +1,19 @@
+\section{Conclusion and Future Work}
+
+\subsection{Synthesis of Contributions}
+This research has successfully demonstrated the development of ``Cardio-Env,'' a high-fidelity digital twin framework for autonomous nanobot navigation \cite{digitaltwin2025}. By transitioning from simplified spherical models to procedurally generated segmented heart geometry and integrating a complete coronary arterial tree, we have provided a more rigorous and anatomically accurate environment for targeted drug delivery research. Our integration of a real-time Wiggers Diagram synchronization ensures that navigation metrics are tied to clinical benchmarks, bridging the gap between computational robotics and medical diagnostics \cite{wiggers2024}.
+
+The experimental results from our 100-simulation parametric study and comparative anatomical analysis validate the hypothesis that structural restrictiveness and hemodynamic pulsatility are primary bottlenecks in navigation efficiency. These findings align with current clinical reviews highlighting the morphological challenges of coronary artery disease \cite{nanobotclinical2025}.
+
+\subsection{Future Research Directions}
+The current implementation provides a robust foundation for several promising research verticals:
+
+\begin{enumerate}
+    \item \textbf{Swarm Intelligence and Collective Navigation}: Future iterations will transition from single-bot navigation to collective swarm behaviors for faster thrombus localization \cite{cuhknanorobot2025}.
+    \item \textbf{Dynamic Elasticity and Tissue Deformation}: Integrating mesh deformation phased with the cardiac cycle will introduce a secondary layer of complexity.
+    \item \textbf{High-Fidelity CFD Integration}: Moving beyond vector-field approximations to full Computational Fluid Dynamics (CFD), specifically utilizing platforms like openCARP \cite{opencarp} or CircAdapt \cite{circadapt}, will allow for the study of micro-vortices.
+    \item \textbf{Reinforcement Learning (RL) Optimization}: The environment is designed for RL optimization, where agents learn policies that minimize energy consumption \cite{ribeiro2021}.
+    \item \textbf{Immersive Surgical Interfacing}: The development of hybrid platforms for device testing \cite{biorobotic2024} will allow clinicians to practice deployment within a patient-specific digital twin.
+\end{enumerate}
+
+In conclusion, this project serves as a critical step toward the realization of autonomous, targeted medical interventions, providing the necessary tools for the next generation of cardiovascular research.

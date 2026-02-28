@@ -1,0 +1,13 @@
+\section{Introduction}
+\IEEEdropcasert{T}he quest for targeted drug delivery has led to the conceptualization of autonomous nanobots capable of navigating the human circulatory system \cite{li2020, ribeiro2021}. However, the complexity of the cardiovascular environment presents significant hurdles. Existing simulations often oversimplify heart chambers as spheres and neglect the intricate coronary network \cite{circadapt, opencarp}, creating a significant gap for training reinforcement learning agents in anatomically realistic environments.
+
+This project introduces ``Cardio-Env,'' a physics-aware simulation environment that addresses these gaps. We hypothesize that a Wiggers-synchronized pulsatile flow field, coupled with segmented heart geometry, provides a high-fidelity framework for optimizing nanobot energy efficiency and navigation success rates. Moving beyond basic geometry, we implement segmented heart models that mimic real human anatomy \cite{zygote, visible}. The introduction of the coronary arterial tree (LCA and RCA) enables targeted research into treating myocardial infarctions via epicardial thrombolysis \cite{brizido2023, liu2024}. By linking the simulation to a Wiggers Diagram, we ensure that the navigation data is synchronized with recognized clinical benchmarks, bridging the gap between robotics research and medical diagnostics \cite{wiggers2024}. This framework aligns with the cardiac digital twin paradigm \cite{digitaltwin2025, houstontwin, ukbiobanktwin} for personalized medical interventions.
+
+The contributions of this paper are:
+\begin{itemize}
+    \item \textbf{Procedural Segmented Geometry:} Generation of realistic anatomical structures using directed multigraphs and Bezier splines.
+    \item \textbf{Coronary Tree Integration:} Full modeling of the LCA and RCA for targeted arterial intervention studies.
+    \item \textbf{Wiggers-Synchronized Vector Field:} A pulsatile flow model tied to clinical hemodynamic benchmarks.
+    \item \textbf{RL-Ready Environment:} A modular, high-fidelity platform for training autonomous navigation controllers.
+    \item \textbf{Parametric Stability Study:} Quantitative analysis of engine gain impacts on navigation robustness and efficiency.
+\end{itemize}

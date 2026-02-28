@@ -1,0 +1,396 @@
+{
+    "nodes": {
+        "RA_center": {
+            "pos": [
+                20,
+                50,
+                0
+            ],
+            "chamber_id": "RA"
+        },
+        "RV_center": {
+            "pos": [
+                25,
+                20,
+                5
+            ],
+            "chamber_id": "RV"
+        },
+        "LA_center": {
+            "pos": [
+                60,
+                50,
+                -5
+            ],
+            "chamber_id": "LA"
+        },
+        "LV_center": {
+            "pos": [
+                70,
+                20,
+                0
+            ],
+            "chamber_id": "LV"
+        },
+        "IVS_Top": {
+            "pos": [
+                45,
+                40,
+                2
+            ],
+            "chamber_id": "Septum"
+        },
+        "IVS_Bottom": {
+            "pos": [
+                48,
+                10,
+                2
+            ],
+            "chamber_id": "Septum"
+        },
+        "IAS_Top": {
+            "pos": [
+                40,
+                70,
+                -2
+            ],
+            "chamber_id": "Septum"
+        },
+        "SVC": {
+            "pos": [
+                20,
+                90,
+                0
+            ],
+            "chamber_id": "Vein"
+        },
+        "IVC": {
+            "pos": [
+                20,
+                0,
+                -5
+            ],
+            "chamber_id": "Vein"
+        },
+        "Pulmonary_Artery": {
+            "pos": [
+                40,
+                45,
+                15
+            ],
+            "chamber_id": "Artery"
+        },
+        "Pulmonary_Vein": {
+            "pos": [
+                80,
+                50,
+                -10
+            ],
+            "chamber_id": "Vein"
+        },
+        "Aorta_Base": {
+            "pos": [
+                55,
+                40,
+                20
+            ],
+            "chamber_id": "Artery"
+        },
+        "Aorta_Arch": {
+            "pos": [
+                50,
+                85,
+                25
+            ],
+            "chamber_id": "Artery"
+        },
+        "LCA_Main": {
+            "pos": [
+                65,
+                38,
+                18
+            ],
+            "chamber_id": "Artery"
+        },
+        "LAD_Distal": {
+            "pos": [
+                75,
+                10,
+                -5
+            ],
+            "chamber_id": "Artery"
+        },
+        "RCA_Main": {
+            "pos": [
+                35,
+                38,
+                18
+            ],
+            "chamber_id": "Artery"
+        },
+        "RCA_Distal": {
+            "pos": [
+                15,
+                20,
+                -2
+            ],
+            "chamber_id": "Artery"
+        }
+    },
+    "edges": [
+        {
+            "start_node": "IVS_Top",
+            "end_node": "IVS_Bottom",
+            "length": 30.14962686336267,
+            "radius": 5.0,
+            "flow_velocity": 0.0,
+            "direction": [
+                0.09950371902099892,
+                -0.9950371902099892,
+                0.0
+            ],
+            "control_points": [],
+            "chamber_id": "Septum",
+            "edge_type": "Wall",
+            "is_valve": false
+        },
+        {
+            "start_node": "IAS_Top",
+            "end_node": "IVS_Top",
+            "length": 30.675723300355934,
+            "radius": 4.0,
+            "flow_velocity": 0.0,
+            "direction": [
+                0.16299534165970211,
+                -0.9779720499582126,
+                0.13039627332776169
+            ],
+            "control_points": [],
+            "chamber_id": "Septum",
+            "edge_type": "Wall",
+            "is_valve": false
+        },
+        {
+            "start_node": "SVC",
+            "end_node": "RA_center",
+            "length": 40.0,
+            "radius": 12.0,
+            "flow_velocity": 0.2,
+            "direction": [
+                0.0,
+                -1.0,
+                0.0
+            ],
+            "control_points": [],
+            "chamber_id": "RA",
+            "edge_type": "Vein",
+            "is_valve": false
+        },
+        {
+            "start_node": "IVC",
+            "end_node": "RA_center",
+            "length": 50.24937810560445,
+            "radius": 12.0,
+            "flow_velocity": 0.2,
+            "direction": [
+                0.0,
+                0.9950371902099892,
+                0.09950371902099892
+            ],
+            "control_points": [],
+            "chamber_id": "RA",
+            "edge_type": "Vein",
+            "is_valve": false
+        },
+        {
+            "start_node": "RA_center",
+            "end_node": "RV_center",
+            "length": 30.822070014844883,
+            "radius": 22.0,
+            "flow_velocity": 0.4,
+            "direction": [
+                0.16222142113076254,
+                -0.9733285267845753,
+                0.16222142113076254
+            ],
+            "control_points": [],
+            "chamber_id": "Valve",
+            "edge_type": "Valve",
+            "is_valve": true
+        },
+        {
+            "start_node": "RV_center",
+            "end_node": "Pulmonary_Artery",
+            "length": 30.822070014844883,
+            "radius": 16.0,
+            "flow_velocity": 0.5,
+            "direction": [
+                0.48666426339228763,
+                0.8111071056538127,
+                0.3244428422615251
+            ],
+            "control_points": [
+                [
+                    35,
+                    35,
+                    12
+                ]
+            ],
+            "chamber_id": "Valve",
+            "edge_type": "Valve",
+            "is_valve": true
+        },
+        {
+            "start_node": "Pulmonary_Vein",
+            "end_node": "LA_center",
+            "length": 20.615528128088304,
+            "radius": 14.0,
+            "flow_velocity": 0.3,
+            "direction": [
+                -0.9701425001453319,
+                0.0,
+                0.24253562503633297
+            ],
+            "control_points": [],
+            "chamber_id": "LA",
+            "edge_type": "Vein",
+            "is_valve": false
+        },
+        {
+            "start_node": "LA_center",
+            "end_node": "LV_center",
+            "length": 32.01562118716424,
+            "radius": 26.0,
+            "flow_velocity": 0.6,
+            "direction": [
+                0.31234752377721214,
+                -0.9370425713316364,
+                0.15617376188860607
+            ],
+            "control_points": [],
+            "chamber_id": "Valve",
+            "edge_type": "Valve",
+            "is_valve": true
+        },
+        {
+            "start_node": "LV_center",
+            "end_node": "Aorta_Base",
+            "length": 32.01562118716424,
+            "radius": 18.0,
+            "flow_velocity": 0.8,
+            "direction": [
+                -0.4685212856658182,
+                0.6246950475544243,
+                0.6246950475544243
+            ],
+            "control_points": [
+                [
+                    62,
+                    35,
+                    15
+                ]
+            ],
+            "chamber_id": "Valve",
+            "edge_type": "Valve",
+            "is_valve": true
+        },
+        {
+            "start_node": "Aorta_Base",
+            "end_node": "Aorta_Arch",
+            "length": 45.552167895721496,
+            "radius": 16.0,
+            "flow_velocity": 1.0,
+            "direction": [
+                -0.10976425998969035,
+                0.9878783399072131,
+                0.10976425998969035
+            ],
+            "control_points": [
+                [
+                    52,
+                    70,
+                    28
+                ]
+            ],
+            "chamber_id": "Aorta",
+            "edge_type": "Artery",
+            "is_valve": false
+        },
+        {
+            "start_node": "Aorta_Base",
+            "end_node": "LCA_Main",
+            "length": 10.392304845413264,
+            "radius": 4.0,
+            "flow_velocity": 0.3,
+            "direction": [
+                0.9622504486493763,
+                -0.19245008972987526,
+                -0.19245008972987526
+            ],
+            "control_points": [],
+            "chamber_id": "LCA",
+            "edge_type": "Artery",
+            "is_valve": false
+        },
+        {
+            "start_node": "LCA_Main",
+            "end_node": "LAD_Distal",
+            "length": 37.589892258425,
+            "radius": 3.0,
+            "flow_velocity": 0.25,
+            "direction": [
+                0.2660289614892074,
+                -0.7448810921697807,
+                -0.611866611425177
+            ],
+            "control_points": [
+                [
+                    72,
+                    25,
+                    5
+                ]
+            ],
+            "chamber_id": "LCA",
+            "edge_type": "Artery",
+            "is_valve": false
+        },
+        {
+            "start_node": "Aorta_Base",
+            "end_node": "RCA_Main",
+            "length": 20.199009876724155,
+            "radius": 4.0,
+            "flow_velocity": 0.3,
+            "direction": [
+                -0.9901475429766744,
+                -0.09901475429766744,
+                -0.09901475429766744
+            ],
+            "control_points": [],
+            "chamber_id": "RCA",
+            "edge_type": "Artery",
+            "is_valve": false
+        },
+        {
+            "start_node": "RCA_Main",
+            "end_node": "RCA_Distal",
+            "length": 33.52610922848042,
+            "radius": 3.0,
+            "flow_velocity": 0.25,
+            "direction": [
+                -0.5965499862718936,
+                -0.5368949876447042,
+                -0.5965499862718936
+            ],
+            "control_points": [
+                [
+                    25,
+                    30,
+                    8
+                ]
+            ],
+            "chamber_id": "RCA",
+            "edge_type": "Artery",
+            "is_valve": false
+        }
+    ]
+}

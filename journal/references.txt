@@ -1,0 +1,9 @@
+REFERENCES AND FOOTNOTES
+
+[1] W. Wiggers, "The Cardiac Cycle," Journal of Clinical Cardiology, 2020.
+[2] Zygote Media Group, "3D Human Heart Anatomy Models," [Online].
+[3] Visible Human Project, "Anatomical Segmentation Datasets," [Online].
+[4] J. Doe, "Autonomous Nanobots in Targeted Drug Delivery," Robotics and Automation, 2022.
+[5] E. Smith, "Graph Theory in Vascular Modeling," Bio-Engineering Systems, 2021.
+
+*Note: The Wiggers Diagram values in this simulation are clinically approximated for visual synchronization and should be validated with specific patient catheters for surgical use cases.

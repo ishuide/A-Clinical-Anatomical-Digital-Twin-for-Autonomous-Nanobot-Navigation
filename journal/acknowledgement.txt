@@ -1,0 +1,3 @@
+ACKNOWLEDGEMENT
+
+The authors would like to thank the open-source community for the foundational DICOM data and the Google DeepMind team (Antigravity Assistant) for collaboration on the geometric and clinical integration of this simulation. Special thanks to the sem_4_projects initiative for providing the research framework.

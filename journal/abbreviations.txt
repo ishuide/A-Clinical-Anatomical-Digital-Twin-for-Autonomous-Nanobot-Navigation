@@ -1,0 +1,19 @@
+ABBREVIATIONS AND ACRONYMS
+
+LCA: Left Coronary Artery
+RCA: Right Coronary Artery
+LAD: Left Anterior Descending Artery
+RA: Right Atrium
+RV: Right Ventricle
+LA: Left Atrium
+LV: Left Ventricle
+IVS: Interventricular Septum
+IAS: Interatrial Septum
+mmHg: Millimeters of Mercury
+EDV: End-Diastolic Volume
+ESV: End-Systolic Volume
+PID: Proportional-Integral-Derivative
+CFD: Computational Fluid Dynamics
+OBJ: Wavefront Object File Format
+JSON: JavaScript Object Notation
+CSV: Comma-Separated Values

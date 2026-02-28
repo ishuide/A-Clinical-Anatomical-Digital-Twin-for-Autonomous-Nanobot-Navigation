@@ -1,0 +1,16 @@
+APPENDIX
+
+A. Hardware Specifications
+All simulations were conducted on a machine equipped with a modern CPU (8+ cores) and Python 3.10+ environment.
+
+B. Software Repository
+The code consists of:
+- `cardio_env/`: Core physics and anatomy engine.
+- `integrated_sim.py`: Nanobot logic and physics coupling.
+- `dashboard_app.py`: Real-time Streamlit visualization.
+
+C. Mesh Data
+Chamber mesh vertices for the segmented model are generated using an ellipsoid-shell algorithm:
+x = center[x] + rx * cos(u) * sin(v)
+y = center[y] + ry * sin(u) * sin(v)
+z = center[z] + rz * cos(v)

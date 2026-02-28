@@ -1,0 +1,62 @@
+\section{Mathematical Framework and Simulation Dynamics}
+
+This section establishes the analytical foundation for the Cardiovascular Digital Twin, detailing the coupled physics of hemodynamics, autonomous control, and the multi-tool visualization pipeline.
+
+\subsection{Hemodynamic Flow Modeling and Vector Fields}
+The simulator environment is characterized by a non-steady-state, 4D (3D Space + Time) pulsatile vector field. The deterministic flow velocity $\mathbf{V}_{flow}$ at any position $\mathbf{x}$ and time $t$ is modeled as:
+\begin{equation}
+\mathbf{V}_{flow}(\mathbf{x}, t) = \mathbf{V}_{base}(\mathbf{x}) \cdot \left[ 1 + \Gamma \cdot \sin(2\pi f t + \theta) \right] + \mathbf{\xi}(\mathbf{x}, t)
+\end{equation}
+where $\mathbf{V}_{base}$ is the directional bias (m/s) extracted from the vascular graph edges, $\Gamma \in [0, 1]$ is the dimensionless pulsatility amplitude, $f$ is the heart rate (Hz), and $\theta$ is the phase shift. The term $\mathbf{\xi}$ represents local Perlin noise perturbations modeling small-scale turbulence.
+
+\subsection{Nanobot Kinematics and Integration Scheme}
+The trajectory of the nanobot $\mathbf{x}(t)$ is resolved using a \textbf{Velocity Verlet Integration} scheme, ensuring temporal stability against oscillating forces. The acceleration $\mathbf{a}(t)$ is derived from:
+\begin{equation}
+\mathbf{F}_{total} = \mathbf{F}_{drag}(\mathbf{v}, \mathbf{V}_{flow}) + \mathbf{F}_{engine}(\nabla C) + \mathbf{F}_{collision}
+\end{equation}
+Fluid drag $\mathbf{F}_{drag}$ is calculated using a modified Stokes' regime for low-Reynolds numbers, essential for accurate microbot navigation modeling \cite{ribeiro2021}:
+\begin{equation}
+\mathbf{F}_{drag} = -6\pi\mu R \cdot (\mathbf{v}_{bot} - \mathbf{V}_{flow})
+\end{equation}
+where $\mu = 3.5 \times 10^{-3}$ Pa$\cdot$s is the dynamic viscosity and $R$ is the nanobot radius.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.45\textwidth]{physics_force_schematic.png}
+\caption{Figure 6: Force vector schematic showing the interaction between the hemodynamic current, nanobot thrust, and viscous drag under the Newtonian regime.}
+\label{fig:forces}
+\end{figure}
+
+\subsection{Autonomous Bio-Navigation Control Law}
+When a biomarker gradient $\nabla C$ is detected, the bot enters a \textbf{Gradient-Locked Tracking} mode. The engine thrust $\mathbf{F}_{engine}$ is governed by:
+\begin{equation}
+\mathbf{F}_{engine} = \alpha_{gain} \cdot \frac{\nabla C}{\sqrt{\|\nabla C\|^2 + \epsilon^2}}
+\end{equation}
+where $\alpha_{gain}$ is measured in Newtons (N) and $\epsilon$ is a small stability constant (dimensionless) to prevent division by zero.
+This formulation corresponds to the "searching" behaviors documented in targeted drug delivery nanosystems \cite{li2020}.
+
+\subsection{Multi-Tool Research Pipeline Architecture}
+The project employs a high-fidelity pipeline to bridge mathematical simulation with diagnostic visualization.
+
+\subsubsection{Blender 3D Geometric Intelligence}
+High-fidelity anatomical modeling is executed in **Blender**. We utilize procedural meshing and geometry shaders to visualize the biomarkers and nanobot disintegration in real-time, matching the visual fidelity of modern heart modeling suites \cite{tentusscher2019}.
+
+\subsubsection{Streamlit Research Dashboard}
+Data analytics and real-time monitoring are handled via **Streamlit**, providing live tracking of Path Efficiency and Energy Consumption, analogous to interactive PCI training environments \cite{wan2015}.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.48\textwidth]{pipeline_architecture_diagram.png}
+\caption{Figure 7: System architecture diagram showing the modular integration between the central Physics Engine, Blender 3D visualization, and the Streamlit analytics interface.}
+\label{fig:pipe_diagram}
+\end{figure}
+
+\subsection{Wiggers-Flow Synchronization Validation}
+To maintain clinical relevance, the environmental pressure $P(t)$ is coupled to the velocity field $\mathbf{V}_{flow}(t)$, validated against clinical standards \cite{wiggers2024}.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.48\textwidth]{wiggers_flow_sync_plot.png}
+\caption{Figure 8: Dual-axis validation plot showing the synchronized relationship between Aortic Pressure and Pulsatile Flow Velocity.}
+\label{fig:wig_sync}
+\end{figure}

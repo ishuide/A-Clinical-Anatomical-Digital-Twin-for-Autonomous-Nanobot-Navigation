@@ -1,0 +1,16 @@
+METHODOLOGY
+
+A. Vascular Graph Theory
+The system utilizes a directed multigraph schema where edges represent vessel segments and nodes represent anatomical junctions. Vessel paths are procedurally generated using Quadratic Bezier Splines and transformed into 3D tubular meshes.
+
+B. High-Fidelity Segmented Geometry (Introduced)
+We replaced previous sphere-based chamber models with segmented ellipsoid-shell geometry. This provides non-linear boundaries and restrictive volumes that more accurately reflect the search space within human ventricles and atria.
+
+C. Coronary Arterial Tree Integration (Introduced)
+We implemented nodes for the LCA and RCA branching from the Aortic Base. This allows the simulation to track navigation into high-curvature, low-radius vessels compared to the high-volume aortic arch.
+
+D. Wiggers Diagram Synchronization
+A clinical reference generator was developed to produce real-time LV/Aortic pressures and LV volumes. These are synchronized with the flow pulsatility factors (set at 60 BPM) to ensure the simulation behaves as a clinically valid digital twin.
+
+E. Autonomous Navigation Algorithm
+The nanobot employs a local sensing suite to detect blood flow vectors and biomarker gradients. It uses a gradient-following decision logic, biased with random exploration when the signal-to-noise ratio is low.

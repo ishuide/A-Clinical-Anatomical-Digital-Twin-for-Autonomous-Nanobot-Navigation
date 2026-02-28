@@ -1,0 +1,11 @@
+--- Blender Bridge Debug Log ---
+[08:02:52] Live driver registered.
+10:01:32 | Driver registered – polling e:\sem_4_projects\ant1\live_state.json
+13:25:09 | Driver registered – polling e:\sem_4_projects\ant1\live_state.json
+22:01:20 | Driver registered – polling e:\sem_4_projects\ant1\live_state.json
+23:03:49 | Driver registered – polling e:\sem_4_projects\ant1\live_state.json
+11:12:27 | Driver registered – polling e:\sem_4_projects\ant1\live_state.json
+20:17:07 | Driver registered – polling e:\sem_4_projects\ant1\live_state.json
+20:17:53 | Driver registered – polling e:\sem_4_projects\ant1\live_state.json
+22:03:25 | Driver registered – polling e:\sem_4_projects\ant1\live_state.json
+22:03:33 | Driver registered – polling e:\sem_4_projects\ant1\live_state.json

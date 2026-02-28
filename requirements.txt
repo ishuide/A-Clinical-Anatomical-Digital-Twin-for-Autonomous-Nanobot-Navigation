@@ -1,0 +1,9 @@
+numpy
+scipy
+matplotlib
+streamlit
+pandas
+plotly
+scikit-image
+pyerf
+perlin-noise

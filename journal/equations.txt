@@ -1,0 +1,20 @@
+EQUATIONS
+
+1. Pulsatile Flow Velocity:
+   v(t) = v_base * (1 + 0.5 * sin(2 * pi * f * t))
+   where f is the cardiac frequency.
+
+2. Nanobot Motion (Newtonian Basis):
+   F_total = F_flow + F_engine + F_drag
+   F_drag = -k * v_bot
+
+3. Engine Propulsion (Gradient-Based):
+   F_engine = alpha * (grad(C) / ||grad(C)||)
+   where alpha is the user-defined Gradient Strength.
+
+4. Path Efficiency:
+   Eff = (D_initial / D_total) * 100
+   where D_initial is the Euclidean distance to target and D_total is the integrated path length.
+
+5. Clinical Pressure-Volume Correlation (Simplified):
+   P(t) is modeled as a periodic sinusoidal function phased to the systolic/diastolic timings of the flow field.

@@ -1,0 +1,76 @@
+\section{Methodology}
+
+\subsection{Vascular Graph Architecture and Procedural Generation}
+The foundational structure of the cardiovascular environment is modeled using a \textbf{Directed Multigraph} approach, denoted as $G = (V, E)$, where $V$ represents a set of anatomical landmarks (nodes) and $E$ represents the vessel segments (edges). 
+
+This graph-based abstraction facilitates efficient pathfinding for autonomous agents while maintaining topological fidelity to the human coronary system. Each vessel segment is assigned a radius $r$ and a characteristic flow velocity $\vec{V}_{base}$.
+
+The geometry of each vessel follows a \textbf{Quadratic Bezier Spline}, a method often employed in real-time interactive medical simulations \cite{tentusscher2019}:
+\begin{equation}
+\mathbf{P}(t) = (1-t)^2\mathbf{P}_0 + 2(1-t)t\mathbf{P}_1 + t^2\mathbf{P}_2, \quad t \in [0,1]
+\end{equation}
+
+This formulation ensures $C^2$ continuity across the arterial junctions, providing a smooth navigation manifold for gradient-based controllers.
+
+To ensure organic continuity, we implement a \textbf{Frenet-Serret Frame} algorithm to generate cross-sectional rings along the spline, forming a watertight mesh suitable for flow field calculations and collision detection, similar to procedural environments used for training PCI procedures \cite{wan2015}.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.45\textwidth]{methodology_schematic.png}
+\caption{Figure 1: Technical schematic showing the 3D heart model, the autonomous nanobot navigating the pericardial fluid, and the biomarker target on the epicardial surface.}
+\label{fig:schematic}
+\end{figure}
+
+\subsection{High-Fidelity Segmented Geometry and Search Space}
+A significant contribution of this work is the transition from primitive spherical models to \textbf{Segmented Heart Geometry}. This is achieved through segmented ellipsoid-shell algorithms approximating the volumes of the Atria and Ventricles, drawing inspiration from integrative mathematical models of circulation \cite{circadapt}.
+
+The boundary of a chamber is defined by the inequality:
+\begin{equation}
+\frac{(x-h)^2}{a^2} + \frac{(y-k)^2}{b^2} + \frac{(z-l)^2}{c^2} \le 1
+\end{equation}
+where $(h, k, l)$ is the chamber center and $(a, b, c)$ are the semi-axes.
+
+These non-linear boundaries introduce realistic geometric constraints, requiring the navigation algorithm to account for surface curvature during target approach.
+
+\textbf{CRITICAL ARCHITECTURAL NOTE:} In this simulation, the \textbf{Nanobot operates within the pericardial space (extracardiac)}. It navigates the pericardial fluid surrounding the epicardium. The biomarker is placed on the \textbf{external surface} of the chambers, mimicking a surface-level epicardial target for localized drug delivery. This configuration is a deliberate computational simplification designed to model epicardium-targeted interventions while maintaining a manageable search space for Reinforcement Learning training.
+
+\begin{table}[h]
+\caption{Simulation Environment Parameters}
+\centering
+\begin{tabular}{|l|c|l|}
+\hline
+\textbf{Parameter} & \textbf{Value} & \textbf{Description} \\
+\hline
+Time Step ($\Delta t$) & 0.1 s & Physics calculation resolution \\
+Engine Force ($\alpha$) & 40.0 N & Max propulsion strength \\
+Biomarker Decay ($\lambda$) & 0.05 s$^{-1}$ & Signal dissipation rate \\
+Heart Rate ($f$) & 1.2 Hz & Clinical pulse frequency (72 BPM) \\
+Fluid Viscosity ($\mu$) & 3.5 cP & Human blood dynamic viscosity \\
+Reynolds Number ($Re$) & $10^{-3} - 10^{-2}$ & Low-Reynolds regime (Stokes Flow) \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{Pulsatile Flow Dynamics and Wiggers Synchronization}
+The blood flow is modeled as a \textbf{Pseudo-CFD Vector Field}, a reduced-order approximation designed for high-throughput RL training environments. This model is synchronized with a \textbf{Wiggers Diagram Generator} to maintain clinical hemodynamic relevance \cite{wiggers2024}. The velocity vector $\vec{V}$ targets typical coronary ranges of 15--50 cm/s and is governed by:
+\begin{equation}
+\vec{V}(\vec{x}, \tau) = \vec{V}_{base}(\vec{x}) \cdot (1 + 0.5 \cdot \sin(2\pi f \tau))
+\end{equation}
+
+The sinusoidal modulation approximates the systolic-diastolic velocity fluctuations observed in human coronary flow, providing a dynamic resistive environment for the nanobot.
+
+\subsection{Autonomous Nanobot Navigation and Control}
+The nanobot's objective is to localize the chemical biomarker source using the \textbf{Gradient-Descent Propulsion} algorithm. The control logic accounts for the significant hemodynamic challenges inherent in circulatory navigation \cite{ribeiro2021}:
+\begin{equation}
+\vec{F}_{engine} = K_p \cdot \frac{\nabla C}{\|\nabla C\| + \epsilon}
+\end{equation}
+
+The propulsion vector is calculated by normalizing the sensed chemical gradient, ensuring that the engine force is applied primarily in the direction of increasing concentration while the magnitude is scaled by the controller gain $K_p$. 
+Following dimensional analysis for micro-scale swimming, the Reynolds number is estimated as $Re = \frac{\rho v d}{\mu} \approx 0.003$ (where $d \approx 10 \mu m$), justifying the use of the Stokes drag regime.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.48\textwidth]{simulation_flowchart.png}
+\caption{Figure 2: System Architecture Flowchart, detailing the path from setup to Newtonian motion update, target arrival, and result logging.}
+\label{fig:decision_logic}
+\end{figure}

@@ -1,0 +1,6 @@
+OTHER RECOMMENDATIONS
+
+1. Figure Placement: All figures (e.g., Coronary Tree OBJ, Wiggers Diagram plots) should be placed at the top or bottom of columns to maintain IEEE aesthetic.
+2. Data Significance: Ensure that the 100-simulation batch results are presented with confidence intervals to validate the statistical significance of "Path Efficiency" changes.
+3. Visualization: Use the exported anatomy_mesh.obj in high-fidelity renderers like Blender to generate 300-DPI publication shots.
+4. Scale Continuity: Maintain consistent units (mm for distance, s for time, mmHg for pressure) across all charts and equations.

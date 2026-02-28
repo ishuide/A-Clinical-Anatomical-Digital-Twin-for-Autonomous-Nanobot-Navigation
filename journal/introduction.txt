@@ -1,0 +1,5 @@
+INTRODUCTION
+
+The quest for targeted drug delivery has led to the conceptualization of autonomous nanobots capable of navigating the human circulatory system. However, the complexity of the cardiovascular environment presents significant hurdles. Existing simulations often oversimplify heart chambers as spheres and neglect the intricate coronary network.
+
+This project introduces "Cardio-Env," a physics-aware simulation environment that addresses these gaps. We move beyond basic geometry to segmented heart models that mimic real human anatomy. The introduction of the coronary arterial tree (LCA and RCA) opens a new research vertical for treating myocardial infarctions via targeted thrombolysis. By linking the simulation to a Wiggers Diagram, we ensure that the navigation data is synchronized with recognized clinical benchmarks (e.g., systolic pressure peaks), bridging the gap between robotics research and medical diagnostics.

@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+env/
+venv/
+ENV/
+gpu_env/
+gpu_venv/
+
+# Project Specific Exclusions
+journal/               # LaTeX source for journal
+ant2/                  # Extraneous sub-project
+bridge_log.txt         # Simulation bridge logs
+live_state.json        # Dynamic state data
+*.blend1               # Blender backups
+integrated_sim.py      # Root level script (moved to scripts/)
+
+# Images & Visuals (Raw)
+clinical_validation_overlay.png
+eight.png
+five.png
+four.png
+methodology_schematic_1772204582139.png
+seven.png
+simulation_flowchart_diagram_1772204611670.png
+six.png
+three.png
+
+# Data & Models (if locally redundant)
+.vscode/
+.idea/
+.DS_Store
+
+# Temporary Documentation
+*.pdf
+PROJECT_BOOK.md
+docs/                 # If any local dev docs exist
