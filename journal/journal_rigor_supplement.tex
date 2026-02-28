@@ -65,3 +65,19 @@ The Cardio-Env framework's graph-based abstraction and parameterized geometry al
 
 \subsection{Reproducibility Statement}
 To ensure reproducibility, the simulation architecture is built on standard Newtonian physics and deterministic Wiggers generators. All simulation parameters, including the vascular graph topology and the seed for Perlin noise transients, are logged in the research dataset provided with this study.
+\section{Uncertainty Quantification (UQ)}
+In clinical environments, physiological parameters such as blood viscosity and biomarker distribution are subject to significant inter-patient variability and measurement noise. To demonstrate the "field-readiness" of the Cardio-Env framework, we performed an Uncertainty Quantification (UQ) study focusing on sensor accuracy and fluidic variance.
+
+\subsection{Robustness to Sensor Error and Physiochemical Variance}
+We modeled a $\pm 20\%$ error in the biomarker gradient $\nabla C$ sensing to simulate the limitations of modern molecular biosensors. Additionally, we introduced a $\pm 10\%$ variance in dynamic viscosity $\mu$ to account for hemoconcentration and non-Newtonian effects.
+
+As illustrated in Figure~\ref{fig:uq_heatmap}, the autonomous controller maintains a navigation success rate above 85\% even when sensor error reaches the $\pm 20\%$ threshold. This robustness is primarily due to the \textbf{Gradient-Locked Tracking} state in the FSM, which acts as a low-pass filter by prioritizing the dominant directional trend over high-frequency local sensor noise.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.48\textwidth]{uq_error_heat_map.png}
+\caption{Figure 11: Uncertainty Quantification (UQ) Heatmap. Probabilistic success rates remain high within a $\pm 20\%$ sensor error margin, validating the system's reliability under noisy clinical conditions.}
+\label{fig:uq_heatmap}
+\end{figure}
+
+The "success plateau" observed in the center of the heatmap confirms that the Newtonian physics engine and the Wiggers-synchronized flow field provide a sufficient damping effect to neutralize minor navigational perturbations, ensuring the nanobot remains within the boundary layer during target approach.
