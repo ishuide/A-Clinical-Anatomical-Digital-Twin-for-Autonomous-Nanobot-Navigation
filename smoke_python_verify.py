@@ -14,79 +14,29 @@ Open interactive linked 3D window:
 """
 
 import argparse
-import json
 import math
 from pathlib import Path
 
 import networkx as nx
 import numpy as np
 import pyvista as pv
-import trimesh
+
+from cardio_env import DigitalVascularEnv, add_studio_lighting, compute_cardiac_camera
 
 
-def build_vascular_graph(topology: dict) -> nx.DiGraph:
-    """Construct a NetworkX DiGraph G=(V, E) from coronary_topology.json."""
-    G = nx.DiGraph(units=topology.get("units", "meters"))
-    for node_id, attrs in topology["nodes"].items():
-        G.add_node(node_id, pos=np.asarray(attrs["pos"], dtype=np.float64), type=attrs["type"])
-
-    for edge in topology["edges"]:
-        r = edge["radius"]
-        length = edge["length"]
-        G.add_edge(
-            edge["u"],
-            edge["v"],
-            id=edge["id"],
-            radius=r,
-            length=length,
-            has_stenosis=edge.get("has_stenosis", False),
-            conductance=(r**4) / length,
-            centerline=np.asarray(edge["centerline"], dtype=np.float64),
-            local_radii=np.asarray(edge["local_radii"], dtype=np.float64),
-        )
-    return G
-
-
-def assign_tree_flows(G: nx.DiGraph, v_inlet: float = 0.25) -> dict[str, float]:
-    """Propagate volumetric flow Q (m^3/s) recursively down the coronary tree."""
-    r_root = G.edges["root", "bif_main"]["radius"]
-    q_total = v_inlet * math.pi * (r_root**2)
-    flows: dict[str, float] = {}
-
-    def _propagate(u: str, q_in: float) -> None:
-        out_edges = list(G.out_edges(u, data=True))
-        if not out_edges:
-            return
-        c_sum = sum(d["conductance"] for _, _, d in out_edges)
-        for _, v, d in out_edges:
-            q_branch = q_in * (d["conductance"] / c_sum)
-            flows[d["id"]] = q_branch
-            _propagate(v, q_branch)
-
-    _propagate("root", q_total)
-    return flows
-
-
-def compute_sample_flow_field(points: np.ndarray, G: nx.DiGraph, flows: dict[str, float]) -> np.ndarray:
-    """Compute local velocity vector at each mesh vertex using v = Q / (pi * r(s)^2)."""
+def compute_sample_flow_field(points: np.ndarray, env: DigitalVascularEnv) -> np.ndarray:
+    """Compute local velocity vector at each mesh vertex using solved DigitalVascularEnv flows."""
     sample_pts = []
     sample_vels = []
 
-    for _, _, data in G.edges(data=True):
-        cl = data["centerline"]
-        radii = data["local_radii"]
-        q_branch = flows[data["id"]]
+    for seg in env.segments.values():
+        cl = seg.centerline
+        radii = seg.local_radii
+        v_tans = seg.vertex_tangents if seg.vertex_tangents is not None else np.vstack([seg.tangents, seg.tangents[-1:]])
         for i in range(len(cl)):
-            if i == 0:
-                tangent = cl[1] - cl[0]
-            elif i == len(cl) - 1:
-                tangent = cl[-1] - cl[-2]
-            else:
-                tangent = cl[i + 1] - cl[i - 1]
-            tangent = tangent / np.linalg.norm(tangent)
-            v_mag = q_branch / (math.pi * (radii[i] ** 2))
+            v_mag = seg.flow_rate / (math.pi * (radii[i] ** 2))
             sample_pts.append(cl[i])
-            sample_vels.append(tangent * v_mag)
+            sample_vels.append(v_tans[i] * v_mag)
 
     sample_pts_arr = np.asarray(sample_pts, dtype=np.float64)
     sample_vels_arr = np.asarray(sample_vels, dtype=np.float64)
@@ -101,49 +51,28 @@ def compute_sample_flow_field(points: np.ndarray, G: nx.DiGraph, flows: dict[str
     return velocities
 
 
-def add_studio_lighting(plotter: pv.Plotter) -> None:
-    """Add 3-point studio lighting (key, fill, rim) for sculptural 3D depth."""
-    plotter.remove_all_lights()
-    key = pv.Light(position=(0.25, 0.30, 0.25), focal_point=(0, 0, 0), intensity=0.95, color="white")
-    fill = pv.Light(position=(-0.25, 0.15, 0.05), focal_point=(0, 0, 0), intensity=0.45, color="#cbd5e1")
-    rim = pv.Light(position=(0.0, -0.30, 0.15), focal_point=(0, 0, 0), intensity=0.55, color="#fde68a")
-    plotter.add_light(key)
-    plotter.add_light(fill)
-    plotter.add_light(rim)
-
-
-def find_stenosis_point(G: nx.DiGraph) -> np.ndarray | None:
+def find_stenosis_point(env: DigitalVascularEnv) -> np.ndarray | None:
     """Locate the point of minimum radius on the stenosed branch."""
-    for _, _, data in G.edges(data=True):
-        if data.get("has_stenosis"):
-            idx = int(np.argmin(data["local_radii"]))
-            return data["centerline"][idx]
+    for seg in env.segments.values():
+        if seg.has_stenosis:
+            idx = int(np.argmin(seg.local_radii))
+            return seg.centerline[idx]
     return None
 
 
 def build_demo_plotter(
     pv_lumen: pv.PolyData,
     pv_heart: pv.PolyData | None,
-    G: nx.DiGraph,
+    env: DigitalVascularEnv,
     off_screen: bool,
 ) -> pv.Plotter:
     """Build a crisp dual-viewport studio PyVista scene."""
     plotter = pv.Plotter(shape=(1, 2), off_screen=off_screen, window_size=(1800, 960), border=False)
     plotter.enable_anti_aliasing("msaa")
 
-    # Compute full framing camera around heart + aortic arch + vessels
     bounds = np.array(pv_heart.bounds if pv_heart is not None else pv_lumen.bounds)
-    center = np.array([
-        0.5 * (bounds[0] + bounds[1]),
-        0.5 * (bounds[2] + bounds[3]),
-        0.5 * (bounds[4] + bounds[5]),
-    ])
-    span = max(bounds[1] - bounds[0], bounds[3] - bounds[2], bounds[5] - bounds[4])
-    # Anterior-left camera facing the LAD + LCx + aortic arch
-    cam_dir = np.array([0.52, 0.84, 0.16])
-    cam_dir = cam_dir / np.linalg.norm(cam_dir)
-    cam_pos = center + cam_dir * (span * 2.15)
-    camera_cfg = [tuple(cam_pos), tuple(center), (0.0, 0.0, 1.0)]
+    camera_cfg = compute_cardiac_camera(bounds)
+    G = env.graph
 
     # --- LEFT VIEWPORT: Anatomical Twin & Vascular Graph G=(V,E) ---
     plotter.subplot(0, 0)
@@ -170,8 +99,8 @@ def build_demo_plotter(
         ambient=0.15,
     )
 
-    for _, _, data in G.edges(data=True):
-        plotter.add_mesh(pv.lines_from_points(data["centerline"]), color="#38bdf8", line_width=2.5)
+    for seg in env.segments.values():
+        plotter.add_mesh(pv.lines_from_points(seg.centerline), color="#38bdf8", line_width=2.5)
 
     node_pts = np.array([G.nodes[n]["pos"] for n in G.nodes()])
     plotter.add_points(node_pts, color="#facc15", point_size=10, render_points_as_spheres=True)
@@ -230,10 +159,9 @@ def build_demo_plotter(
         },
     )
 
-    # Bright directional flow cones/arrows placed cleanly along each branch centerline
     arrow_pts, arrow_vecs = [], []
-    for _, _, data in G.edges(data=True):
-        cl = data["centerline"]
+    for seg in env.segments.values():
+        cl = seg.centerline
         for idx in (9, 20):
             d = cl[idx + 1] - cl[idx - 1]
             d = d / np.linalg.norm(d)
@@ -241,7 +169,7 @@ def build_demo_plotter(
             arrow_vecs.append(d * 0.0055)
     plotter.add_arrows(np.array(arrow_pts), np.array(arrow_vecs), color="#f8fafc", mag=1.0)
 
-    sten_pt = find_stenosis_point(G)
+    sten_pt = find_stenosis_point(env)
     if sten_pt is not None:
         plotter.add_points(sten_pt[None, :], color="#fde047", point_size=14, render_points_as_spheres=True)
         plotter.add_point_labels(
@@ -282,32 +210,33 @@ def main() -> None:
         if not p.exists():
             raise FileNotFoundError(f"Missing expected asset: {p}")
 
-    # 1. Vascular Graph (NetworkX)
-    topology = json.loads(json_path.read_text(encoding="utf-8"))
-    G = build_vascular_graph(topology)
-    flows = assign_tree_flows(G, v_inlet=0.25)
+    # 1. Vascular Graph & Hydraulics (DigitalVascularEnv)
+    env = DigitalVascularEnv(assets_dir=assets_dir, load_trimesh=True)
+    G = env.graph
     print(f"[Graph]   Nodes={G.number_of_nodes()}, Edges={G.number_of_edges()}, DAG={nx.is_directed_acyclic_graph(G)}")
-    print(f"[Graph]   Murray's Law errors (%): {topology['murray_law_errors_pct']}")
+    print(f"[Graph]   Murray's Law errors (%): {env.topology['murray_law_errors_pct']}")
     for tip in ("lad_dist_tip", "d1_tip", "d2_tip", "lcx_dist_tip", "om1_tip"):
-        print(f"[Graph]   Path root -> {tip}: {nx.shortest_path(G, 'root', tip, weight='length')}")
+        print(f"[Graph]   Path root -> {tip}: {env.shortest_node_path('root', tip)}")
 
     # 2. Collision Mesh Verification (Trimesh)
-    stl_mesh = trimesh.load(stl_path, force="mesh")
+    import trimesh
+
+    stl_mesh = env.lumen_mesh
     obj_mesh = trimesh.load(obj_path, force="mesh")
+    assert stl_mesh is not None
     print(f"[Trimesh] STL: verts={len(stl_mesh.vertices):,}, faces={len(stl_mesh.faces):,}, watertight={stl_mesh.is_watertight}, bodies={stl_mesh.body_count}")
     print(f"[Trimesh] OBJ: verts={len(obj_mesh.vertices):,}, faces={len(obj_mesh.faces):,}, watertight={obj_mesh.is_watertight}")
     assert stl_mesh.is_watertight and stl_mesh.body_count == 1, "Expected a single watertight manifold lumen!"
 
-    # Inside/outside lumen containment test using midpoint of LMCA centerline
-    lmca_mid = G.edges["root", "bif_main"]["centerline"][12]
+    lmca_mid = env.segments["LMCA"].centerline[12]
     p_outside = np.array([0.120, 0.120, 0.120])
-    contained = stl_mesh.contains(np.vstack([lmca_mid, p_outside]))
+    contained = env.is_inside_lumen_exact(np.vstack([lmca_mid, p_outside]))
     print(f"[Trimesh] Containment check: inside_LMCA={bool(contained[0])}, far_outside={bool(contained[1])}")
     assert contained[0] and not contained[1], "Containment check failed!"
 
     # 3. VTK Export with Stenosis Velocity Field (PyVista)
     pv_lumen = pv.read(stl_path)
-    pv_lumen.point_data["velocity_m_s"] = compute_sample_flow_field(pv_lumen.points, G, flows)
+    pv_lumen.point_data["velocity_m_s"] = compute_sample_flow_field(pv_lumen.points, env)
     pv_lumen.point_data["speed_m_s"] = np.linalg.norm(pv_lumen.point_data["velocity_m_s"], axis=1)
     pv_lumen.save(vtp_path)
     v_min = float(pv_lumen.point_data["speed_m_s"].min())
@@ -318,14 +247,11 @@ def main() -> None:
     # 4. Dual-viewport Render (+ optional interactive window)
     pv_heart = pv.read(heart_path) if heart_path.exists() else None
     demo_png = assets_dir / "demo_bifurcation.png"
-    plotter = build_demo_plotter(pv_lumen, pv_heart, G, off_screen=not args.show)
+    plotter = build_demo_plotter(pv_lumen, pv_heart, env, off_screen=not args.show)
     if args.show:
         plotter.show(auto_close=False)
-        plotter.screenshot(str(demo_png))
-        plotter.close()
-    else:
-        plotter.screenshot(str(demo_png))
-        plotter.close()
+    plotter.screenshot(str(demo_png))
+    plotter.close()
     print(f"[PyVista] Saved 3D demo render: {demo_png.name} ({demo_png.stat().st_size:,} B)")
     print("[SMOKE PASS] Anatomical heart + 9-branch tree verified.")
 

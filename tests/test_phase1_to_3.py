@@ -4,7 +4,6 @@ Run with:
     .venv/Scripts/python.exe -m unittest discover -s tests -v
 """
 
-import math
 import unittest
 from pathlib import Path
 
@@ -51,6 +50,35 @@ class TestPhase1And2(unittest.TestCase):
         for seg in self.env.segments.values():
             self.assertGreater(seg.flow_rate, 0.0)
             self.assertGreater(seg.p_start_pa, seg.p_end_pa)
+
+    def test_nonlinear_stenosis_pressure_drop(self) -> None:
+        seg = self.env.segments["LAD_dist"]
+        idx_min = int(np.argmin(seg.local_radii))
+        p_in0 = self.env.query_geometry(seg.centerline[0]).pressure_pa
+        p_in2 = self.env.query_geometry(seg.centerline[2]).pressure_pa
+        dl_in = float(seg.arc_s[2] - seg.arc_s[0])
+
+        p_th0 = self.env.query_geometry(seg.centerline[idx_min - 1]).pressure_pa
+        p_th1 = self.env.query_geometry(seg.centerline[idx_min + 1]).pressure_pa
+        dl_th = float(seg.arc_s[idx_min + 1] - seg.arc_s[idx_min - 1])
+
+        grad_in = (p_in0 - p_in2) / dl_in
+        grad_throat = (p_th0 - p_th1) / dl_th
+        # Integrated r(s)^-4 stenosis resistance produces a sharp local gradient spike vs inlet
+        self.assertGreater(grad_throat, 5.0 * grad_in)
+
+    def test_path_waypoints_deduplication_and_self_loop(self) -> None:
+        wp = self.env.path_waypoints("root", "lad_dist_tip", stride=1)
+        step_dists = np.linalg.norm(np.diff(wp, axis=0), axis=1)
+        self.assertTrue(np.all(step_dists > 1e-12))
+
+        wp_self = self.env.path_waypoints("root", "root", stride=1)
+        self.assertEqual(wp_self.shape, (1, 3))
+
+        lmca_spawn = self.env.segments["LMCA"].centerline[4]
+        rem_len = self.env.path_geodesic_length(lmca_spawn, "lad_dist_tip")
+        full_len = self.env.path_geodesic_length(self.env.graph.nodes["root"]["pos"], "lad_dist_tip")
+        self.assertLess(rem_len, full_len)
 
 
 class TestPhase3Physics(unittest.TestCase):
@@ -102,11 +130,12 @@ class TestPhase3Physics(unittest.TestCase):
         sim = MicrorobotSimulator(
             self.env,
             self.hemo,
-            MicrorobotConfig(radius_m=5e-6, max_force_n=5e-7, enable_brownian=False),
+            MicrorobotConfig(radius_m=5e-6, max_force_n=1.0e-7, enable_brownian=False),
         )
-        # Passive step follows local flow
+        # Passive step follows local flow; create_state begins at passive slip equilibrium (Re=0)
         start = self.env.segments["LMCA"].centerline[10]
         state0 = sim.create_state(start, t=0.5)
+        self.assertEqual(state0.reynolds_number, 0.0)
         v_flow, _, _ = self.hemo.evaluate(state0.pos, state0.t)
         state1, _, _, _ = sim.step(state0, np.zeros(3), dt=1e-3)
         np.testing.assert_allclose(state1.pos, state0.pos + v_flow * 1e-3, atol=1e-9)
@@ -123,6 +152,19 @@ class TestPhase3Physics(unittest.TestCase):
         self.assertGreaterEqual(cur.wall_clearance_m, -1e-9)
         self.assertLess(cur.reynolds_number, 1.0)
         self.assertLess(sim.momentum_relaxation_time, 1e-5)
+
+    def test_config_validation_and_sinusoidal_waveform(self) -> None:
+        with self.assertRaises(ValueError):
+            HemodynamicConfig(heart_rate_hz=0.0)
+        with self.assertRaises(ValueError):
+            MicrorobotConfig(radius_m=-1.0)
+
+        bad_hemo = HemodynamicField(self.env, HemodynamicConfig(waveform="unknown"))
+        with self.assertRaises(ValueError):
+            bad_hemo.waveform_factor(0.1)
+
+        sin_hemo = HemodynamicField(self.env, HemodynamicConfig(waveform="sinusoidal", pulsatility=0.5))
+        self.assertAlmostEqual(sin_hemo.waveform_factor(0.0), 1.0, places=6)
 
     def test_viscosity_distribution_shift(self) -> None:
         env_low = DigitalVascularEnv(ASSETS_DIR, blood_viscosity=0.0030, load_trimesh=False)

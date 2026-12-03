@@ -25,10 +25,11 @@ import argparse
 from pathlib import Path
 
 import matplotlib
+
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-import numpy as np
-import pyvista as pv
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+import pyvista as pv  # noqa: E402
 
 from cardio_env import (
     DigitalVascularEnv,
@@ -38,6 +39,8 @@ from cardio_env import (
     MicrorobotSimulator,
     MicrorobotState,
     SimulationTrace,
+    add_studio_lighting,
+    compute_cardiac_camera,
 )
 
 
@@ -55,6 +58,8 @@ def make_branch_steering_controller(
 
     def _controller(state: MicrorobotState, env: DigitalVascularEnv) -> np.ndarray:
         idx = state_idx["i"]
+        rem_dists = np.linalg.norm(waypoints[idx:] - state.pos, axis=1)
+        idx += int(np.argmin(rem_dists))
         while idx < len(waypoints) - 1 and np.linalg.norm(waypoints[idx] - state.pos) < lookahead_m:
             idx += 1
         state_idx["i"] = idx
@@ -127,7 +132,7 @@ def save_telemetry_figure(
     # Panel 4: Particle Reynolds Number & Coronary Modulation
     ax = axes[1, 1]
     for label, tr in traces.items():
-        ax.plot(tr.times[1:], tr.reynolds_numbers[1:], color=colors[label], linewidth=1.8, label=label)
+        ax.plot(tr.times, tr.reynolds_numbers, color=colors[label], linewidth=1.8, label=label)
     ax.axhline(1.0, color="#f97316", linestyle="--", linewidth=1.2, label="Re = 1 (Stokes Limit)")
     ax.set_title("Microrobot Reynolds Number (Low-Re Stokes Regime)", fontsize=11, fontweight="bold")
     ax.set_xlabel("Time (s)")
@@ -157,11 +162,7 @@ def render_3d_trajectories(
     plotter.set_background("#0b1120", top="#1a2438")
     plotter.enable_anti_aliasing("msaa")
     plotter.enable_depth_peeling(number_of_peels=4)
-
-    plotter.remove_all_lights()
-    plotter.add_light(pv.Light(position=(0.25, 0.30, 0.25), focal_point=(0, 0, 0), intensity=0.95))
-    plotter.add_light(pv.Light(position=(-0.25, 0.15, 0.05), focal_point=(0, 0, 0), intensity=0.45, color="#cbd5e1"))
-    plotter.add_light(pv.Light(position=(0.0, -0.30, 0.15), focal_point=(0, 0, 0), intensity=0.55, color="#fde68a"))
+    add_studio_lighting(plotter)
 
     pv_heart = pv.read(env.heart_stl_path) if env.heart_stl_path else None
     pv_lumen = pv.read(env.lumen_stl_path)
@@ -213,15 +214,7 @@ def render_3d_trajectories(
     )
 
     bounds = np.array(pv_heart.bounds if pv_heart is not None else pv_lumen.bounds)
-    center = np.array([
-        0.5 * (bounds[0] + bounds[1]),
-        0.5 * (bounds[2] + bounds[3]),
-        0.5 * (bounds[4] + bounds[5]),
-    ])
-    span = max(bounds[1] - bounds[0], bounds[3] - bounds[2], bounds[5] - bounds[4])
-    cam_dir = np.array([0.52, 0.84, 0.16])
-    cam_dir = cam_dir / np.linalg.norm(cam_dir)
-    plotter.camera_position = [tuple(center + cam_dir * (span * 2.15)), tuple(center), (0.0, 0.0, 1.0)]
+    plotter.camera_position = compute_cardiac_camera(bounds)
 
     if show_interactive:
         plotter.show(auto_close=False)

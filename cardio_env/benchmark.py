@@ -12,10 +12,9 @@ physiological/sensing distribution shifts, recording:
 from __future__ import annotations
 
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Iterable
 
-import networkx as nx
 import numpy as np
 
 from cardio_env.gym_env import CardioNavEnv, DistributionShiftConfig
@@ -55,14 +54,10 @@ class AggregateMetrics:
     planner_us_per_step: float
 
 
-def _geodesic_length(env: CardioNavEnv, target_tip: str) -> float:
-    path = env.digital_env.shortest_node_path("root", target_tip)
-    return float(
-        sum(
-            env.digital_env.graph.edges[u, v]["length"]
-            for u, v in zip(path[:-1], path[1:])
-        )
-    )
+def _geodesic_length(env: CardioNavEnv, target_tip: str, start_pos: np.ndarray) -> float:
+    """Remaining centerline arc length from episode start_pos to target minus goal tolerance."""
+    full_rem = env.digital_env.path_geodesic_length(start_pos, target_tip)
+    return float(max(1e-9, full_rem - env.goal_tol_m))
 
 
 def run_episode(
@@ -92,7 +87,7 @@ def run_episode(
         positions.append(info["pos"].copy())
         efforts.append(float(info["action_effort"]) ** 2)
 
-    geo_len = _geodesic_length(env, target_tip)
+    geo_len = _geodesic_length(env, target_tip, env.start_pos)
     actual_len = max(float(info["total_path_length"]), 1e-9)
     success = bool(info.get("reached_goal", False))
     collisions = int(info["collision_count"])
@@ -108,7 +103,7 @@ def run_episode(
         steps=steps,
         path_length_m=actual_len,
         geodesic_length_m=geo_len,
-        geodesic_efficiency_pct=(geo_len / actual_len * 100.0) if success else 0.0,
+        geodesic_efficiency_pct=min(100.0, geo_len / actual_len * 100.0) if success else 0.0,
         collisions=collisions,
         min_clearance_um=float(info["min_clearance_m"]) * 1e6,
         mean_effort=float(np.mean(efforts)) if efforts else 0.0,
@@ -130,29 +125,32 @@ def evaluate_planners(
     target_list = list(targets)
     seed_list = list(seeds)
 
-    for scen_name, shift_cfg in scenarios.items():
-        for planner in planners:
-            ep_batch: list[EpisodeResult] = []
-            for tip in target_list:
-                for seed in seed_list:
-                    res = run_episode(env, planner, scen_name, tip, seed, shift_cfg)
-                    ep_batch.append(res)
-                    raw_results.append(res)
+    try:
+        for scen_name, shift_cfg in scenarios.items():
+            for planner in planners:
+                ep_batch: list[EpisodeResult] = []
+                for tip in target_list:
+                    for seed in seed_list:
+                        res = run_episode(env, planner, scen_name, tip, seed, shift_cfg)
+                        ep_batch.append(res)
+                        raw_results.append(res)
 
-            succ_effs = [r.geodesic_efficiency_pct for r in ep_batch if r.success]
-            summaries.append(
-                AggregateMetrics(
-                    planner_name=planner.name,
-                    scenario_name=scen_name,
-                    episodes=len(ep_batch),
-                    success_rate_pct=float(np.mean([r.success for r in ep_batch]) * 100.0),
-                    safe_success_rate_pct=float(np.mean([r.collision_free_success for r in ep_batch]) * 100.0),
-                    mean_efficiency_pct=float(np.mean(succ_effs)) if succ_effs else 0.0,
-                    mean_collisions=float(np.mean([r.collisions for r in ep_batch])),
-                    mean_min_clearance_um=float(np.mean([r.min_clearance_um for r in ep_batch])),
-                    mean_effort=float(np.mean([r.mean_effort for r in ep_batch])),
-                    planner_us_per_step=float(np.mean([r.planner_us_per_step for r in ep_batch])),
+                succ_effs = [r.geodesic_efficiency_pct for r in ep_batch if r.success]
+                summaries.append(
+                    AggregateMetrics(
+                        planner_name=planner.name,
+                        scenario_name=scen_name,
+                        episodes=len(ep_batch),
+                        success_rate_pct=float(np.mean([r.success for r in ep_batch]) * 100.0),
+                        safe_success_rate_pct=float(np.mean([r.collision_free_success for r in ep_batch]) * 100.0),
+                        mean_efficiency_pct=float(np.mean(succ_effs)) if succ_effs else 0.0,
+                        mean_collisions=float(np.mean([r.collisions for r in ep_batch])),
+                        mean_min_clearance_um=float(np.mean([r.min_clearance_um for r in ep_batch])),
+                        mean_effort=float(np.mean([r.mean_effort for r in ep_batch])),
+                        planner_us_per_step=float(np.mean([r.planner_us_per_step for r in ep_batch])),
+                    )
                 )
-            )
+    finally:
+        env._apply_shift(env.default_shift_cfg)
 
     return summaries, raw_results

@@ -40,6 +40,8 @@ class VascularSegment:
     flow_rate: float = 0.0        # m^3 / s
     p_start_pa: float = 0.0       # Pa at node u
     p_end_pa: float = 0.0         # Pa at node v
+    cum_resistance_frac: np.ndarray | None = None  # (N,) cumulative normalized hydraulic resistance [0, 1]
+    vertex_tangents: np.ndarray | None = None      # (N, 3) smoothed unit tangents per vertex
 
 
 @dataclass(frozen=True)
@@ -99,14 +101,46 @@ class DigitalVascularEnv:
         self.segments: dict[str, VascularSegment] = {}
         self._build_graph_and_hydraulics()
 
-    def _compute_segment_resistance(self, radii: np.ndarray, sub_lengths: np.ndarray) -> float:
+    def _compute_segment_resistance_profile(
+        self, radii: np.ndarray, sub_lengths: np.ndarray
+    ) -> tuple[float, np.ndarray]:
         """
         Integrate Hagen-Poiseuille resistance across sub-segments:
             R_hyd = sum_i (8 * mu * dL_i) / (pi * r_i^4)
-        Captures stenosis resistance spike accurately.
+        Returns total hydraulic resistance and normalized cumulative resistance profile in [0, 1].
         """
         r_mid = 0.5 * (radii[:-1] + radii[1:])
-        return float(np.sum((8.0 * self.blood_viscosity * sub_lengths) / (math.pi * (r_mid**4))))
+        if np.any(r_mid <= 0.0):
+            raise ValueError("Segment local_radii must be strictly positive.")
+        if np.any(sub_lengths <= 0.0):
+            raise ValueError("Segment centerline sub-segment lengths must be strictly positive.")
+        step_r = (8.0 * self.blood_viscosity * sub_lengths) / (math.pi * (r_mid**4))
+        total_r = float(np.sum(step_r))
+        cum_r = np.concatenate([[0.0], np.cumsum(step_r)]) / max(total_r, 1e-18)
+        return total_r, cum_r
+
+    @staticmethod
+    def _compute_vertex_tangents(tangents: np.ndarray) -> np.ndarray:
+        """Compute smooth unit tangents at each centerline vertex from adjacent sub-segments."""
+        n_verts = len(tangents) + 1
+        v_tan = np.zeros((n_verts, 3), dtype=np.float64)
+        v_tan[0] = tangents[0]
+        v_tan[-1] = tangents[-1]
+        if n_verts > 2:
+            blended = tangents[:-1] + tangents[1:]
+            norms = np.linalg.norm(blended, axis=1, keepdims=True)
+            v_tan[1:-1] = blended / np.maximum(norms, 1e-12)
+        return v_tan
+
+    def set_blood_viscosity(self, blood_viscosity: float) -> None:
+        """Update blood viscosity (Pa*s) and re-solve tree hydraulics without reloading meshes."""
+        visc = float(blood_viscosity)
+        if visc <= 0.0:
+            raise ValueError(f"blood_viscosity must be positive, got {visc}")
+        if abs(visc - self.blood_viscosity) <= 1e-15:
+            return
+        self.blood_viscosity = visc
+        self._solve_hydraulics()
 
     def _build_graph_and_hydraulics(self) -> None:
         """Construct NetworkX DiGraph and solve steady Poiseuille tree flows & pressures."""
@@ -117,16 +151,20 @@ class DigitalVascularEnv:
                 type=attrs["type"],
             )
 
-        raw_segments: dict[str, VascularSegment] = {}
+        if "root" not in self.graph.nodes:
+            raise ValueError("Vascular topology must contain a 'root' node.")
+
+        self._raw_segments: dict[str, VascularSegment] = {}
         for edge in self.topology["edges"]:
             cl = np.asarray(edge["centerline"], dtype=np.float64)
             radii = np.asarray(edge["local_radii"], dtype=np.float64)
             diffs = np.diff(cl, axis=0)
             sub_lengths = np.linalg.norm(diffs, axis=1)
             tangents = diffs / np.maximum(sub_lengths[:, None], 1e-12)
+            v_tangents = self._compute_vertex_tangents(tangents)
             arc_s = np.concatenate([[0.0], np.cumsum(sub_lengths)])
             total_len = float(arc_s[-1])
-            r_hyd = self._compute_segment_resistance(radii, sub_lengths)
+            r_hyd, cum_r_frac = self._compute_segment_resistance_profile(radii, sub_lengths)
 
             seg = VascularSegment(
                 edge_id=edge["id"],
@@ -140,8 +178,10 @@ class DigitalVascularEnv:
                 length=total_len,
                 has_stenosis=bool(edge.get("has_stenosis", False)),
                 hydraulic_resistance=r_hyd,
+                cum_resistance_frac=cum_r_frac,
+                vertex_tangents=v_tangents,
             )
-            raw_segments[edge["id"]] = seg
+            self._raw_segments[edge["id"]] = seg
             self.graph.add_edge(
                 edge["u"],
                 edge["v"],
@@ -152,6 +192,36 @@ class DigitalVascularEnv:
                 conductance=1.0 / r_hyd,
             )
 
+        if self.graph.out_degree("root") == 0:
+            raise ValueError("Vascular topology 'root' node must have at least one outgoing vessel.")
+
+        self._solve_hydraulics()
+        # Build contiguous lookup arrays for fast vectorized query_geometry()
+        self._build_query_index()
+
+    def _solve_hydraulics(self) -> None:
+        """Solve recursive bottom-up conductance & top-down Poiseuille tree flows/pressures."""
+        for _u, _v, d in self.graph.edges(data=True):
+            seg = self._raw_segments[d["id"]]
+            r_hyd, cum_r_frac = self._compute_segment_resistance_profile(seg.local_radii, seg.sub_lengths)
+            self._raw_segments[d["id"]] = VascularSegment(
+                edge_id=seg.edge_id,
+                u=seg.u,
+                v=seg.v,
+                centerline=seg.centerline,
+                local_radii=seg.local_radii,
+                tangents=seg.tangents,
+                sub_lengths=seg.sub_lengths,
+                arc_s=seg.arc_s,
+                length=seg.length,
+                has_stenosis=seg.has_stenosis,
+                hydraulic_resistance=r_hyd,
+                cum_resistance_frac=cum_r_frac,
+                vertex_tangents=seg.vertex_tangents,
+            )
+            d["resistance"] = r_hyd
+            d["conductance"] = 1.0 / r_hyd
+
         # Compute equivalent subtree conductance bottom-up so bifurcations split Q
         # proportionally to total downstream parallel+series conductance
         equiv_cond: dict[str, float] = {}
@@ -160,20 +230,19 @@ class DigitalVascularEnv:
             if not out_edges:
                 # Distal microvascular bed reference conductance (matched to distal radius)
                 in_edges = list(self.graph.in_edges(node, data=True))
-                r_tip = raw_segments[in_edges[0][2]["id"]].local_radii[-1] if in_edges else 1e-3
+                r_tip = self._raw_segments[in_edges[0][2]["id"]].local_radii[-1] if in_edges else 1e-3
                 # Terminal resistance proportional to 1 / r_tip^3 (Murray scaling)
                 equiv_cond[node] = (r_tip**3) / (self.blood_viscosity * 80.0)
             else:
                 total_g = 0.0
                 for _, v, d in out_edges:
-                    # Series combination of edge resistance + downstream subtree resistance
                     r_series = d["resistance"] + 1.0 / equiv_cond[v]
                     total_g += 1.0 / r_series
                 equiv_cond[node] = total_g
 
         # Propagate volumetric flow Q and pressure P top-down from root
         root_edge_id = list(self.graph.out_edges("root", data=True))[0][2]["id"]
-        r_root = raw_segments[root_edge_id].local_radii[0]
+        r_root = self._raw_segments[root_edge_id].local_radii[0]
         q_total = self.inlet_mean_speed * math.pi * (r_root**2)
 
         node_pressure: dict[str, float] = {"root": self.inlet_pressure_pa}
@@ -190,7 +259,7 @@ class DigitalVascularEnv:
 
             for v, d, g_branch in branch_g:
                 q_branch = q_in * (g_branch / g_sum)
-                base = raw_segments[d["id"]]
+                base = self._raw_segments[d["id"]]
                 p_u = node_pressure[u]
                 p_v = p_u - q_branch * base.hydraulic_resistance
                 node_pressure[v] = p_v
@@ -210,6 +279,8 @@ class DigitalVascularEnv:
                     flow_rate=q_branch,
                     p_start_pa=p_u,
                     p_end_pa=p_v,
+                    cum_resistance_frac=base.cum_resistance_frac,
+                    vertex_tangents=base.vertex_tangents,
                 )
                 self.graph.edges[u, v]["flow_rate"] = q_branch
                 self.graph.edges[u, v]["delta_p_pa"] = p_u - p_v
@@ -218,9 +289,6 @@ class DigitalVascularEnv:
 
         self.graph.nodes["root"]["pressure_mmhg"] = self.inlet_pressure_pa / self.MMHG_TO_PA
         _propagate("root", q_total)
-
-        # Build contiguous lookup arrays for fast vectorized query_geometry()
-        self._build_query_index()
 
     def _build_query_index(self) -> None:
         """Flatten all sub-segments across the tree for fast vectorized projection."""
@@ -256,11 +324,24 @@ class DigitalVascularEnv:
         cl_pt = proj_all[best]
         r_loc = float((1.0 - t_loc) * seg.local_radii[sub_idx] + t_loc * seg.local_radii[sub_idx + 1])
         s_arc = float((1.0 - t_loc) * seg.arc_s[sub_idx] + t_loc * seg.arc_s[sub_idx + 1])
-        frac_arc = s_arc / max(seg.length, 1e-12)
-        pressure_pa = float((1.0 - frac_arc) * seg.p_start_pa + frac_arc * seg.p_end_pa)
+        # Interpolate pressure along cumulative hydraulic resistance so stenoses drop pressure nonlinearly
+        if seg.cum_resistance_frac is not None:
+            res_frac = float(
+                (1.0 - t_loc) * seg.cum_resistance_frac[sub_idx]
+                + t_loc * seg.cum_resistance_frac[sub_idx + 1]
+            )
+        else:
+            res_frac = s_arc / max(seg.length, 1e-12)
+        pressure_pa = float((1.0 - res_frac) * seg.p_start_pa + res_frac * seg.p_end_pa)
 
-        # Smooth tangent interpolation across sub-segment
-        tangent = seg.tangents[sub_idx]
+        # Smooth tangent interpolation across sub-segment endpoints
+        if seg.vertex_tangents is not None:
+            raw_tan = (1.0 - t_loc) * seg.vertex_tangents[sub_idx] + t_loc * seg.vertex_tangents[
+                sub_idx + 1
+            ]
+            tangent = raw_tan / max(float(np.linalg.norm(raw_tan)), 1e-12)
+        else:
+            tangent = seg.tangents[sub_idx]
         radial_vec = pt - cl_pt
         radial_dist = float(np.linalg.norm(radial_vec))
 
@@ -284,15 +365,42 @@ class DigitalVascularEnv:
         return nx.shortest_path(self.graph, source=source, target=target, weight="length")
 
     def path_waypoints(self, source: str, target: str, stride: int = 3) -> np.ndarray:
-        """Extract ordered 3D centerline waypoints from source node to target node."""
+        """Extract ordered, deduplicated 3D centerline waypoints from source node to target node."""
         node_path = self.shortest_node_path(source, target)
-        pts = []
-        for u, v in zip(node_path[:-1], node_path[1:]):
+        if len(node_path) == 1:
+            return self.graph.nodes[source]["pos"][None, :].copy()
+
+        pts: list[np.ndarray] = []
+        for u, v in zip(node_path[:-1], node_path[1:], strict=True):
             seg_id = self.graph.edges[u, v]["id"]
             cl = self.segments[seg_id].centerline
-            pts.append(cl[::stride])
-            pts.append(cl[-1:])
-        return np.vstack(pts)
+            sampled = cl[::stride]
+            if np.linalg.norm(sampled[-1] - cl[-1]) > 1e-12:
+                sampled = np.vstack([sampled, cl[-1:]])
+            pts.append(sampled)
+
+        stacked = np.vstack(pts)
+        # Drop consecutive duplicate junction points across adjacent edges
+        diffs = np.linalg.norm(np.diff(stacked, axis=0), axis=1)
+        keep = np.concatenate([[True], diffs > 1e-12])
+        return stacked[keep]
+
+    def path_geodesic_length(self, start_pos: np.ndarray, target_tip: str, source: str = "root") -> float:
+        """Return remaining geodesic centerline arc length from `start_pos` projection to `target_tip`."""
+        wp = self.path_waypoints(source, target_tip, stride=1)
+        if len(wp) < 2:
+            return 0.0
+        pt = np.asarray(start_pos, dtype=np.float64).reshape(3)
+        p0, p1 = wp[:-1], wp[1:]
+        seg_vecs = p1 - p0
+        seg_lens = np.linalg.norm(seg_vecs, axis=1)
+        len_sq = np.sum(seg_vecs**2, axis=1)
+        t_all = np.clip(np.sum((pt[None, :] - p0) * seg_vecs, axis=1) / np.maximum(len_sq, 1e-18), 0.0, 1.0)
+        proj = p0 + t_all[:, None] * seg_vecs
+        best = int(np.argmin(np.sum((pt[None, :] - proj) ** 2, axis=1)))
+        cum_s = np.concatenate([[0.0], np.cumsum(seg_lens)])
+        s_start = float(cum_s[best] + t_all[best] * seg_lens[best])
+        return float(max(0.0, cum_s[-1] - s_start))
 
     def is_inside_lumen_exact(self, points: np.ndarray) -> np.ndarray:
         """Exact Trimesh ray-containment check against the exported STL lumen."""

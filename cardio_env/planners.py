@@ -122,8 +122,14 @@ class GraphGuidedPlanner(BasePlanner):
         self._wp_idx: int = 0
         self._gamma: float = 1.0
         self._max_force: float = 1.0
+        self._target_edge_ids: set[str] = set()
 
     def reset(self, env: CardioNavEnv, target_tip: str) -> None:
+        node_path = env.digital_env.shortest_node_path("root", target_tip)
+        self._target_edge_ids = {
+            env.digital_env.graph.edges[u, v]["id"]
+            for u, v in zip(node_path[:-1], node_path[1:], strict=True)
+        }
         self._waypoints = env.digital_env.path_waypoints("root", target_tip, stride=1)
         if env.state is not None:
             dists = np.linalg.norm(self._waypoints - env.state.pos, axis=1)
@@ -134,12 +140,14 @@ class GraphGuidedPlanner(BasePlanner):
         self._max_force = env.simulator.cfg.max_force_n
 
     def _compute_nominal_force(self, obs: np.ndarray) -> np.ndarray:
+        if len(self._waypoints) == 0:
+            raise RuntimeError("Call reset(env, target_tip) before act().")
         pos = obs[0:3].astype(np.float64)
         v_flow = obs[6:9].astype(np.float64)
         radial_norm = obs[12:15].astype(np.float64)
 
         # Anchor to closest remaining waypoint so flow never traps bot behind a passed point
-        rem_dists = np.linalg.norm(self._waypoints[self._wp_idx:] - pos, axis=1)
+        rem_dists = np.linalg.norm(self._waypoints[self._wp_idx :] - pos, axis=1)
         self._wp_idx += int(np.argmin(rem_dists))
 
         while (
@@ -175,10 +183,11 @@ class RiskAwareGraphCBFPlanner(GraphGuidedPlanner):
     def __init__(
         self,
         lookahead_m: float = 0.0032,
-        cruise_speed_m_s: float = 0.22,
-        centering_gain: float = 0.35,
+        cruise_speed_m_s: float = 0.24,
+        centering_gain: float = 0.25,
         cbf_margin_frac: float = 0.22,
-        cbf_alpha: float = 12.0,
+        cbf_alpha: float = 60.0,
+        flow_uncertainty_m_s: float = 0.015,
     ) -> None:
         super().__init__(
             lookahead_m=lookahead_m,
@@ -187,29 +196,79 @@ class RiskAwareGraphCBFPlanner(GraphGuidedPlanner):
         )
         self.cbf_margin_frac = cbf_margin_frac
         self.cbf_alpha = cbf_alpha
+        self.flow_uncertainty_m_s = flow_uncertainty_m_s
         self._bot_radius = 5.0e-6
+        self._junction_pts: np.ndarray = np.empty((0, 3))
 
     def reset(self, env: CardioNavEnv, target_tip: str) -> None:
         super().reset(env, target_tip)
         self._bot_radius = env.simulator.cfg.radius_m
+        j_pts = [
+            attrs["pos"]
+            for _, attrs in env.digital_env.graph.nodes(data=True)
+            if attrs.get("type") == "junction"
+        ]
+        self._junction_pts = np.asarray(j_pts, dtype=np.float64) if j_pts else np.empty((0, 3))
+
+    def _project_cbf_ball(
+        self,
+        f_nom: np.ndarray,
+        r_perp: np.ndarray,
+        b: float,
+    ) -> np.ndarray:
+        """
+        Minimum-norm projection onto {F : r_perp^T F <= b} intersected with {||F|| <= F_max}.
+        Prioritizes satisfying the inward radial barrier bound within F_max before spending
+        remaining actuation budget along tangential progress.
+        """
+        r_norm = float(np.linalg.norm(r_perp))
+        if r_norm <= 1e-9:
+            return _normalize_force(f_nom, self._max_force)
+
+        r_hat = r_perp / r_norm
+        f_r = float(np.dot(f_nom, r_hat))
+        f_tan = f_nom - f_r * r_hat
+        f_r_bound = b / r_norm
+
+        if f_r <= f_r_bound and float(np.linalg.norm(f_nom)) <= self._max_force:
+            return (f_nom / max(self._max_force, 1e-18)).astype(np.float32)
+
+        f_r_safe = float(np.clip(min(f_r, f_r_bound), -self._max_force, self._max_force))
+        tan_budget = float(np.sqrt(max(0.0, self._max_force**2 - f_r_safe**2)))
+        tan_norm = float(np.linalg.norm(f_tan))
+        if tan_norm > tan_budget and tan_norm > 1e-12:
+            f_tan = f_tan * (tan_budget / tan_norm)
+
+        f_safe = f_r_safe * r_hat + f_tan
+        return _normalize_force(f_safe, self._max_force)
 
     def act(self, obs: np.ndarray, info: dict[str, Any]) -> np.ndarray:
         f_nom = self._compute_nominal_force(obs)
 
-        # Exact CBF constraint using local radius & sensed/local radial offset
+        pos = obs[0:3].astype(np.float64)
         v_flow = obs[6:9].astype(np.float64)
         r_loc = float(info["local_radius"])
         r_perp = info["radial_vector"].astype(np.float64)
+        r_norm = float(np.linalg.norm(r_perp))
 
-        r_safe = max(1e-6, r_loc * (1.0 - self.cbf_margin_frac) - self._bot_radius)
-        h_val = (r_safe ** 2) - float(np.dot(r_perp, r_perp))
+        # Relax strict interior margin near bifurcation junctions or in sibling off-target branches
+        # so branch transitions across carinas remain smooth without locking into the wrong vessel
+        seg_id = str(info.get("segment_id", ""))
+        on_target_path = (not self._target_edge_ids) or (seg_id in self._target_edge_ids)
+        near_junction = False
+        if len(self._junction_pts) > 0:
+            near_junction = float(np.min(np.linalg.norm(self._junction_pts - pos, axis=1))) < (
+                2.2 * r_loc
+            )
+        eff_margin = self.cbf_margin_frac if (on_target_path and not near_junction) else 0.04
 
-        # Half-space: r_perp^T F <= (gamma * alpha / 2) * h(x) - gamma * (r_perp^T v_flow)
-        a_norm_sq = float(np.dot(r_perp, r_perp))
-        if a_norm_sq > 1e-18:
-            b = 0.5 * self._gamma * self.cbf_alpha * h_val - self._gamma * float(np.dot(r_perp, v_flow))
-            violation = float(np.dot(r_perp, f_nom)) - b
-            if violation > 0.0:
-                f_nom = f_nom - (violation / a_norm_sq) * r_perp
+        r_safe = max(1e-6, r_loc * (1.0 - eff_margin) - self._bot_radius)
+        h_val = (r_safe**2) - (r_norm**2)
 
-        return _normalize_force(f_nom, self._max_force)
+        # Robust CBF bound subtracting sensing uncertainty slack gamma * ||r_perp|| * sigma_flow
+        b = (
+            0.5 * self._gamma * self.cbf_alpha * h_val
+            - self._gamma * float(np.dot(r_perp, v_flow))
+            - self._gamma * r_norm * self.flow_uncertainty_m_s
+        )
+        return self._project_cbf_ball(f_nom, r_perp, b)

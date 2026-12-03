@@ -1,5 +1,5 @@
 """
-Cardio-Env 2.0: Physics-informed cardiovascular digital twin (Phases 1-3).
+Cardio-Env 2.0: Physics-informed cardiovascular digital twin (Phases 1-4).
 """
 
 from cardio_env.benchmark import AggregateMetrics, EpisodeResult, evaluate_planners, run_episode
@@ -20,6 +20,7 @@ from cardio_env.planners import (
     GraphGuidedPlanner,
     RiskAwareGraphCBFPlanner,
 )
+from cardio_env.viz import add_studio_lighting, compute_cardiac_camera, render_coronary_snapshot
 
 __all__ = [
     "AggregateMetrics",
@@ -42,4 +43,7 @@ __all__ = [
     "FlowAwarePotentialPlanner",
     "GraphGuidedPlanner",
     "RiskAwareGraphCBFPlanner",
+    "add_studio_lighting",
+    "compute_cardiac_camera",
+    "render_coronary_snapshot",
 ]

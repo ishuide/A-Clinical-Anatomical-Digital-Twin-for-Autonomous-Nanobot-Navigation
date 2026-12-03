@@ -19,8 +19,8 @@ import json
 import math
 from pathlib import Path
 
-import bpy
 import bmesh
+import bpy
 from mathutils import Vector
 
 
@@ -239,11 +239,34 @@ def create_epicardial_branch(
     spline.use_endpoint_u = True
     spline.order_u = 4
 
-    centerline: list[list[float]] = []
     for i, pos in enumerate(pts):
         spline.points[i].co = (pos.x, pos.y, pos.z, 1.0)
         spline.points[i].radius = local_radii[i] / r_start
-        centerline.append([round(pos.x, 6), round(pos.y, 6), round(pos.z, 6)])
+
+    # Extract true evaluated NURBS centerline (rather than raw control polygon)
+    eval_curve = curve_data.copy()
+    eval_curve.bevel_depth = 0.0
+    eval_curve.use_fill_caps = False
+    eval_obj = bpy.data.objects.new(f"{name}_EvalCL", eval_curve)
+    bpy.context.collection.objects.link(eval_obj)
+    bpy.ops.object.select_all(action="DESELECT")
+    eval_obj.select_set(True)
+    bpy.context.view_layer.objects.active = eval_obj
+    bpy.ops.object.convert(target="MESH")
+    dense_pts = [v.co.copy() for v in eval_obj.data.vertices]
+    bpy.data.objects.remove(eval_obj, do_unlink=True)
+    bpy.data.curves.remove(eval_curve)
+
+    centerline: list[list[float]] = []
+    if len(dense_pts) >= 2:
+        for i in range(n_pts):
+            idx_f = (i / (n_pts - 1)) * (len(dense_pts) - 1)
+            k0 = min(int(math.floor(idx_f)), len(dense_pts) - 2)
+            alpha = idx_f - k0
+            p_eval = dense_pts[k0].lerp(dense_pts[k0 + 1], alpha)
+            centerline.append([round(p_eval.x, 6), round(p_eval.y, 6), round(p_eval.z, 6)])
+    else:
+        centerline = [[round(p.x, 6), round(p.y, 6), round(p.z, 6)] for p in pts]
 
     obj = bpy.data.objects.new(name, curve_data)
     bpy.context.collection.objects.link(obj)
@@ -396,7 +419,7 @@ def build_coronary_tree() -> tuple[bpy.types.Object, bpy.types.Object, dict]:
     graph = {
         "units": "meters",
         "murray_law_errors_pct": {
-            "bif_main": murray_error(r_lmca, r_lad_p, r_lcx_p),
+            "bif_main": murray_error(r_lmca * 0.97, r_lad_p, r_lcx_p),
             "bif_lad1": murray_error(r_lad_p * 0.95, r_lad_m, r_d1),
             "bif_lad2": murray_error(r_lad_m * 0.94, r_lad_d, r_d2),
             "bif_lcx": murray_error(r_lcx_p * 0.95, r_lcx_d, r_om1),

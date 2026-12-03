@@ -50,7 +50,7 @@ class CardioNavEnv(gym.Env):
     coronary arterial tree.
     """
 
-    metadata = {"render_modes": ["rgb_array"]}
+    metadata = {"render_modes": ["rgb_array"], "render_fps": 30}
 
     DISTAL_TARGETS = ("lad_dist_tip", "d1_tip", "d2_tip", "lcx_dist_tip", "om1_tip")
 
@@ -65,8 +65,14 @@ class CardioNavEnv(gym.Env):
         robot_cfg: MicrorobotConfig | None = None,
         shift_cfg: DistributionShiftConfig | None = None,
         load_trimesh: bool = False,
+        render_mode: str | None = None,
     ) -> None:
         super().__init__()
+        if render_mode is not None and render_mode not in self.metadata["render_modes"]:
+            raise ValueError(
+                f"Unsupported render_mode '{render_mode}'. Supported: {self.metadata['render_modes']}"
+            )
+        self.render_mode = render_mode
         self.assets_dir = (
             Path(assets_dir)
             if assets_dir is not None
@@ -81,10 +87,16 @@ class CardioNavEnv(gym.Env):
 
         self.base_viscosity = 0.0035
         self.robot_cfg = robot_cfg or MicrorobotConfig()
-        self.shift_cfg = shift_cfg or DistributionShiftConfig()
+        self.default_shift_cfg = shift_cfg or DistributionShiftConfig()
+        self.shift_cfg = self.default_shift_cfg
 
-        # Build initial digital env & physics
-        self._build_physics(self.shift_cfg)
+        # Build digital env once; shift overrides update parameters in-place
+        self.digital_env = DigitalVascularEnv(
+            assets_dir=self.assets_dir,
+            blood_viscosity=self.base_viscosity * self.shift_cfg.viscosity_scale,
+            load_trimesh=self.load_trimesh,
+        )
+        self._apply_shift(self.shift_cfg)
 
         # Normalized 3D actuation force u in [-1, 1]^3 -> clipped to ||F|| <= F_max
         self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(3,), dtype=np.float32)
@@ -104,14 +116,12 @@ class CardioNavEnv(gym.Env):
         self.start_pos: np.ndarray = np.zeros(3, dtype=np.float64)
         self.collision_count: int = 0
         self.min_clearance_m: float = float("inf")
+        self._trace_pts: list[np.ndarray] = []
 
-    def _build_physics(self, shift: DistributionShiftConfig) -> None:
-        """Instantiate Phase 2 DigitalVascularEnv and Phase 3 simulator with shift settings."""
-        self.digital_env = DigitalVascularEnv(
-            assets_dir=self.assets_dir,
-            blood_viscosity=self.base_viscosity * shift.viscosity_scale,
-            load_trimesh=self.load_trimesh,
-        )
+    def _apply_shift(self, shift: DistributionShiftConfig) -> None:
+        """Apply physiological & sensing shift config without reloading STL/JSON from disk."""
+        self.shift_cfg = shift
+        self.digital_env.set_blood_viscosity(self.base_viscosity * shift.viscosity_scale)
         hemo_cfg = HemodynamicConfig(
             heart_rate_hz=shift.heart_rate_hz,
             pulsatility=shift.pulsatility,
@@ -197,10 +207,12 @@ class CardioNavEnv(gym.Env):
         super().reset(seed=seed)
         opts = options or {}
 
-        # Optional per-episode distribution shift override
-        if "shift_cfg" in opts and isinstance(opts["shift_cfg"], DistributionShiftConfig):
-            self.shift_cfg = opts["shift_cfg"]
-            self._build_physics(self.shift_cfg)
+        # Apply per-episode distribution shift override without mutating default_shift_cfg
+        req_shift = opts.get("shift_cfg")
+        active_shift = (
+            req_shift if isinstance(req_shift, DistributionShiftConfig) else self.default_shift_cfg
+        )
+        self._apply_shift(active_shift)
 
         # Synchronize simulator RNG with Gymnasium's seeded np_random
         sim_seed = int(self.np_random.integers(0, 2**31 - 1))
@@ -229,8 +241,9 @@ class CardioNavEnv(gym.Env):
         self.total_path_length = 0.0
         self.collision_count = int(self.state.collided)
         self.min_clearance_m = self.state.wall_clearance_m
+        self._trace_pts = [self.state.pos.copy()] if self.render_mode == "rgb_array" else []
 
-        return self._get_obs_and_info()
+        return self._get_obs_and_info(geom=self.state.last_geom)
 
     def step(self, action: np.ndarray) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
         assert self.state is not None, "Call reset() before step()."
@@ -246,6 +259,8 @@ class CardioNavEnv(gym.Env):
         next_state, f_applied, v_flow, _ = self.simulator.step(self.state, f_cmd, self.dt)
         self.state = next_state
         self.step_count += 1
+        if self.render_mode == "rgb_array":
+            self._trace_pts.append(next_state.pos.copy())
 
         step_dist = float(np.linalg.norm(next_state.pos - prev_pos))
         self.total_path_length += step_dist
@@ -253,7 +268,7 @@ class CardioNavEnv(gym.Env):
             self.collision_count += 1
         self.min_clearance_m = min(self.min_clearance_m, next_state.wall_clearance_m)
 
-        geom = self.digital_env.query_geometry(next_state.pos)
+        geom = next_state.last_geom or self.digital_env.query_geometry(next_state.pos)
         dist_to_goal = float(np.linalg.norm(self.goal_pos - next_state.pos))
         progress = self.prev_dist - dist_to_goal
         self.prev_dist = dist_to_goal
@@ -280,3 +295,24 @@ class CardioNavEnv(gym.Env):
         info["reached_goal"] = reached
         info["risk_penalty"] = risk_penalty
         return obs, float(reward), terminated, truncated, info
+
+    def render(self) -> np.ndarray | None:
+        """Render an off-screen RGB array when render_mode == 'rgb_array'."""
+        if self.render_mode is None:
+            return None
+        if self.render_mode != "rgb_array":
+            raise ValueError(f"Unsupported render_mode '{self.render_mode}'")
+
+        from cardio_env.viz import render_coronary_snapshot
+
+        traj = np.asarray(self._trace_pts) if len(self._trace_pts) >= 2 else None
+        return render_coronary_snapshot(
+            self.digital_env,
+            bot_pos=self.state.pos if self.state is not None else None,
+            goal_pos=self.goal_pos if self.state is not None else None,
+            trajectory=traj,
+        )
+
+    def close(self) -> None:
+        """Release trace state on environment close."""
+        self._trace_pts.clear()

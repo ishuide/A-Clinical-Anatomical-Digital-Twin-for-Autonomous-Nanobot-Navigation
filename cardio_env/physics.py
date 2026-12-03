@@ -14,8 +14,8 @@ Implements the coupled hemodynamic + microscale robot dynamics for Cardio-Env 2.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Callable
 
 import numpy as np
 
@@ -35,6 +35,16 @@ class HemodynamicConfig:
     profile_exponent: float = 2.5         # n=2 parabolic Poiseuille; >2 Womersley blunting
     blood_density: float = 1060.0         # kg / m^3
     pulse_pressure_mmhg: float = 40.0     # aortic systolic-diastolic swing (120/80 mmHg)
+
+    def __post_init__(self) -> None:
+        if self.heart_rate_hz <= 0.0:
+            raise ValueError(f"heart_rate_hz must be positive, got {self.heart_rate_hz}")
+        if self.pulsatility < 0.0:
+            raise ValueError(f"pulsatility must be non-negative, got {self.pulsatility}")
+        if self.profile_exponent <= 0.0:
+            raise ValueError(f"profile_exponent must be positive, got {self.profile_exponent}")
+        if self.blood_density <= 0.0:
+            raise ValueError(f"blood_density must be positive, got {self.blood_density}")
 
 
 class HemodynamicField:
@@ -115,6 +125,14 @@ class MicrorobotConfig:
     wall_margin_m: float = 0.0       # optional safety margin inside lumen wall
     seed: int = 42
 
+    def __post_init__(self) -> None:
+        if self.radius_m <= 0.0:
+            raise ValueError(f"radius_m must be positive, got {self.radius_m}")
+        if self.max_force_n < 0.0:
+            raise ValueError(f"max_force_n must be non-negative, got {self.max_force_n}")
+        if self.temperature_k < 0.0:
+            raise ValueError(f"temperature_k must be non-negative, got {self.temperature_k}")
+
 
 @dataclass
 class MicrorobotState:
@@ -127,6 +145,7 @@ class MicrorobotState:
     pressure_mmhg: float = 0.0
     reynolds_number: float = 0.0
     collided: bool = False
+    last_geom: GeometryQuery | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass
@@ -187,18 +206,19 @@ class MicrorobotSimulator:
         return mass / self.stokes_drag_coeff
 
     def create_state(self, pos: np.ndarray, t: float = 0.0) -> MicrorobotState:
-        """Initialize a valid MicrorobotState inside the vessel lumen."""
+        """Initialize a valid MicrorobotState inside the vessel lumen at passive equilibrium."""
         pos_arr = np.asarray(pos, dtype=np.float64).reshape(3)
         pos_clamped, geom, collided = self._enforce_wall_constraint(pos_arr)
-        v_flow, p_pa, _ = self.hemo.evaluate(pos_clamped, t, geom=geom)
+        _, p_pa, _ = self.hemo.evaluate(pos_clamped, t, geom=geom)
         return MicrorobotState(
             pos=pos_clamped,
             t=t,
             segment_id=geom.segment_id,
             wall_clearance_m=geom.wall_clearance - self.cfg.radius_m,
             pressure_mmhg=p_pa / self.env.MMHG_TO_PA,
-            reynolds_number=self._compute_reynolds(np.linalg.norm(v_flow)),
+            reynolds_number=0.0,
             collided=collided,
+            last_geom=geom,
         )
 
     def _compute_reynolds(self, rel_speed: float) -> float:
@@ -211,18 +231,21 @@ class MicrorobotSimulator:
     def _enforce_wall_constraint(self, pos: np.ndarray) -> tuple[np.ndarray, GeometryQuery, bool]:
         """
         Enforce lumen containment constraint: d_perp <= R(s) - R_bot - wall_margin_m.
+        Runs up to two radial projections to handle curved sub-segment transitions.
         Returns (constrained_pos, updated_query, collided).
         """
-        geom = self.env.query_geometry(pos)
-        r_allowed = max(1e-7, geom.local_radius - self.cfg.radius_m - self.cfg.wall_margin_m)
-        if geom.radial_distance <= r_allowed:
-            return pos, geom, False
-
-        # Project radially back inside lumen boundary
-        radial_dir = geom.radial_vector / max(geom.radial_distance, 1e-15)
-        pos_clamped = geom.centerline_point + radial_dir * r_allowed
-        geom_clamped = self.env.query_geometry(pos_clamped)
-        return pos_clamped, geom_clamped, True
+        cur_pos = pos
+        collided = False
+        geom = self.env.query_geometry(cur_pos)
+        for _ in range(2):
+            r_allowed = max(1e-7, geom.local_radius - self.cfg.radius_m - self.cfg.wall_margin_m)
+            if geom.radial_distance <= r_allowed + 1e-12:
+                return cur_pos, geom, collided
+            collided = True
+            radial_dir = geom.radial_vector / max(geom.radial_distance, 1e-15)
+            cur_pos = geom.centerline_point + radial_dir * r_allowed
+            geom = self.env.query_geometry(cur_pos)
+        return cur_pos, geom, collided
 
     def step(
         self,
@@ -242,7 +265,7 @@ class MicrorobotSimulator:
         if f_mag > self.cfg.max_force_n and f_mag > 0.0:
             force = force * (self.cfg.max_force_n / f_mag)
 
-        geom_cur = self.env.query_geometry(state.pos)
+        geom_cur = state.last_geom or self.env.query_geometry(state.pos)
         v_flow, _, _ = self.hemo.evaluate(state.pos, state.t, geom=geom_cur)
 
         gamma = self.stokes_drag_coeff
@@ -270,6 +293,7 @@ class MicrorobotSimulator:
             pressure_mmhg=p_pa_next / self.env.MMHG_TO_PA,
             reynolds_number=re_bot,
             collided=collided,
+            last_geom=geom_next,
         )
         return next_state, force, v_flow, v_bot_eff
 

@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cardio-env"
+version = "0.4.0"
+description = "Physics-informed cardiovascular digital twin and benchmarking platform for microrobot navigation"
+readme = "architectural_decision_and_simulation_framework.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.0",
+    "trimesh>=4.0",
+    "rtree>=1.0",
+    "networkx>=3.0",
+    "pyvista>=0.44",
+    "gymnasium>=1.0",
+    "matplotlib>=3.8",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.9",
+    "pytest>=8.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["cardio_env*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+exclude = [".agents", ".venv", "exported_assets"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "B", "UP"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"smoke_blender_export.py" = ["F401"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
