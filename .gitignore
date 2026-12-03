@@ -25,3 +25,7 @@ Thumbs.db
 # Regenerated visualization & VTK telemetry outputs (kept reproducible by scripts)
 exported_assets/*.png
 exported_assets/*.vtp
+
+# Quick benchmark runs (full report in results/phase4_benchmark.md is tracked)
+results/*_quick.md
+exported_assets/*_quick.png

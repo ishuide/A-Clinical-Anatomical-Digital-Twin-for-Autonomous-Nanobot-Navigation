@@ -134,13 +134,44 @@ class DigitalVascularEnv:
 
     def set_blood_viscosity(self, blood_viscosity: float) -> None:
         """Update blood viscosity (Pa*s) and re-solve tree hydraulics without reloading meshes."""
-        visc = float(blood_viscosity)
-        if visc <= 0.0:
-            raise ValueError(f"blood_viscosity must be positive, got {visc}")
-        if abs(visc - self.blood_viscosity) <= 1e-15:
+        self.set_hydraulics(blood_viscosity=blood_viscosity)
+
+    def set_hydraulics(
+        self,
+        blood_viscosity: float | None = None,
+        inlet_mean_speed: float | None = None,
+    ) -> None:
+        """
+        Update blood viscosity (Pa*s) and/or root inlet mean speed (m/s) and re-solve the tree.
+
+        Scaling `inlet_mean_speed` models proximal balloon occlusion (flow << rest) or
+        hyperemia (flow > rest) while keeping the conductance-based branch split unchanged.
+        """
+        visc = self.blood_viscosity if blood_viscosity is None else float(blood_viscosity)
+        speed = self.inlet_mean_speed if inlet_mean_speed is None else float(inlet_mean_speed)
+        if not (math.isfinite(visc) and visc > 0.0):
+            raise ValueError(f"blood_viscosity must be positive and finite, got {visc}")
+        if not (math.isfinite(speed) and speed > 0.0):
+            raise ValueError(f"inlet_mean_speed must be positive and finite, got {speed}")
+        if abs(visc - self.blood_viscosity) <= 1e-15 and abs(speed - self.inlet_mean_speed) <= 1e-15:
             return
         self.blood_viscosity = visc
+        self.inlet_mean_speed = speed
         self._solve_hydraulics()
+
+    @property
+    def outlet_nodes(self) -> list[str]:
+        """Distal outlet nodes (out-degree 0), in topology order."""
+        return [n for n in self.graph.nodes if self.graph.out_degree(n) == 0]
+
+    def inlet_segment_id(self) -> str:
+        """Edge id of the single vessel leaving the root ostium."""
+        return str(next(iter(self.graph.out_edges("root", data=True)))[2]["id"])
+
+    def terminal_outlet_of(self, segment_id: str) -> str | None:
+        """Return the outlet node a segment drains into, or None if the segment ends at a junction."""
+        seg = self.segments[segment_id]
+        return seg.v if self.graph.out_degree(seg.v) == 0 else None
 
     def _build_graph_and_hydraulics(self) -> None:
         """Construct NetworkX DiGraph and solve steady Poiseuille tree flows & pressures."""
@@ -292,30 +323,59 @@ class DigitalVascularEnv:
 
     def _build_query_index(self) -> None:
         """Flatten all sub-segments across the tree for fast vectorized projection."""
-        p0_list, p1_list, seg_id_list, sub_idx_list = [], [], [], []
-        for seg_id, seg in self.segments.items():
+        p0_list, p1_list, r0_list, r1_list, seg_id_list, sub_idx_list = [], [], [], [], [], []
+        vessel_idx_list: list[int] = []
+        for v_i, (seg_id, seg) in enumerate(self.segments.items()):
             n_sub = len(seg.sub_lengths)
             p0_list.append(seg.centerline[:-1])
             p1_list.append(seg.centerline[1:])
+            r0_list.append(seg.local_radii[:-1])
+            r1_list.append(seg.local_radii[1:])
             seg_id_list.extend([seg_id] * n_sub)
+            vessel_idx_list.extend([v_i] * n_sub)
             sub_idx_list.extend(range(n_sub))
 
         self._q_p0 = np.vstack(p0_list)
         self._q_p1 = np.vstack(p1_list)
+        self._q_r0 = np.concatenate(r0_list)
+        self._q_r1 = np.concatenate(r1_list)
         self._q_vec = self._q_p1 - self._q_p0
         self._q_len_sq = np.sum(self._q_vec**2, axis=1)
         self._q_seg_ids = seg_id_list
         self._q_sub_idx = np.asarray(sub_idx_list, dtype=np.int64)
+        self._q_vessel = np.asarray(vessel_idx_list, dtype=np.int64)
 
     def query_geometry(self, pos: np.ndarray) -> GeometryQuery:
-        """Find nearest centerline projection, local radius, tangent, pressure & wall clearance."""
+        """
+        Locate `pos` in the lumen modelled as the union of variable-radius tube sub-segments.
+
+        The governing sub-segment minimises the signed distance (dist - R), which is the
+        signed distance field of the tube union: inside the lumen it picks the tube the point
+        lies deepest in (so carina regions are not misread as wall penetration), outside it
+        picks the nearest wall surface. Returns radius, tangent, pressure and wall clearance.
+
+        The union decides *which vessel* governs. Within that vessel, if the winner is a
+        sub-segment end cap (projection clamped to t = 0 or 1) but some sub-segment of the same
+        vessel contains the point's perpendicular projection, that local cross-section is used
+        instead: in a tapering vessel the neighbouring sub-segment's wider cap can win the union
+        score, and its radial vector would then point partly along the axis. True vessel ends
+        (carina pockets, outlet caps) have no such cross-section and keep the cap.
+        """
         pt = np.asarray(pos, dtype=np.float64).reshape(3)
         rel = pt[None, :] - self._q_p0
-        t_all = np.clip(np.sum(rel * self._q_vec, axis=1) / np.maximum(self._q_len_sq, 1e-18), 0.0, 1.0)
+        t_raw = np.sum(rel * self._q_vec, axis=1) / np.maximum(self._q_len_sq, 1e-18)
+        t_all = np.clip(t_raw, 0.0, 1.0)
         proj_all = self._q_p0 + t_all[:, None] * self._q_vec
-        dist_sq = np.sum((pt[None, :] - proj_all) ** 2, axis=1)
+        dist_all = np.sqrt(np.sum((pt[None, :] - proj_all) ** 2, axis=1))
+        r_all = (1.0 - t_all) * self._q_r0 + t_all * self._q_r1
+        score = dist_all - r_all
 
-        best = int(np.argmin(dist_sq))
+        best = int(np.argmin(score))
+        if t_raw[best] <= 0.0 or t_raw[best] >= 1.0:
+            local = (self._q_vessel == self._q_vessel[best]) & (t_raw > 0.0) & (t_raw < 1.0)
+            if np.any(local):
+                cand = np.flatnonzero(local)
+                best = int(cand[np.argmin(score[cand])])
         seg_id = self._q_seg_ids[best]
         sub_idx = int(self._q_sub_idx[best])
         t_loc = float(t_all[best])
@@ -359,6 +419,12 @@ class DigitalVascularEnv:
             wall_clearance=r_loc - radial_dist,
             pressure_pa=pressure_pa,
         )
+
+    def radius_gradient(self, geom: GeometryQuery) -> float:
+        """Local taper dR/ds (dimensionless) of the sub-segment governing `geom`."""
+        seg = self.segments[geom.segment_id]
+        i = geom.sub_idx
+        return float((seg.local_radii[i + 1] - seg.local_radii[i]) / max(seg.sub_lengths[i], 1e-15))
 
     def shortest_node_path(self, source: str, target: str) -> list[str]:
         """Return shortest topological path in G=(V, E) weighted by vessel length."""

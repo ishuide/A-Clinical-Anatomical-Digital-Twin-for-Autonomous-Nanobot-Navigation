@@ -1,5 +1,11 @@
 # Architectural Decision Framework, Simulation Criteria & Digital Twin Pipeline
 
+> **Status note (v0.5.0):** this is the original design rationale. The implemented robot is a
+> 5 µm magnetic microrobot with calibrated sub-nN actuation (~0.76 mm/s), not a 100 nm
+> nanobot, so its particle Reynolds number is ~1e-5–1e-3 rather than ~1e-10, and Brownian
+> motion is negligible at the vessel scale. See `README.md` for the authoritative physical
+> regime and benchmark results.
+
 > **Project**: [Cardio-Env: A Clinical-Anatomical Digital Twin for Autonomous Nanobot Navigation](https://github.com/ishuide/A-Clinical-Anatomical-Digital-Twin-for-Autonomous-Nanobot-Navigation)  
 > **Document Type**: First-Principles Engineering & Simulation Specification  
 > **Methodologies**: Axiomatic Decomposition, Nanoscale Physics, Hemodynamics, and Headless Digital Twin Pipelines.

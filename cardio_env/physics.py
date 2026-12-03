@@ -1,27 +1,82 @@
 """
 physics.py (Phase 3: Blood Flow, Microrobot Movement & Vessel Constraints)
 ========================================================================
-Implements the coupled hemodynamic + microscale robot dynamics for Cardio-Env 2.0:
-  - Time-dependent pulsatile blood velocity field V_flow(x, t) with:
-      * Sinusoidal or physiological coronary diastolic-dominant waveforms
-      * Continuity-preserving acceleration across stenoses (v ~ Q / pi*r(s)^2)
-      * Blunted Poiseuille/Womersley radial velocity profiles (no-slip at wall)
-  - Overdamped Langevin SDE microrobot kinematics (Stokes drag + bounded
-    actuation force + thermal Brownian diffusion)
-  - Vessel wall containment & clearance constraints (radial projection + collision tracking)
+Coupled hemodynamics + microscale robot dynamics for Cardio-Env 2.0:
+  - Time-dependent pulsatile blood velocity field V_flow(x, t):
+      * coronary diastolic-dominant (or sinusoidal) cardiac waveforms
+      * continuity-preserving acceleration across stenoses (v ~ Q / pi r(s)^2)
+      * blunted Poiseuille/Womersley radial profiles (no-slip at wall)
+  - Overdamped Langevin microrobot kinematics:
+      * magnetic-gradient actuation F = phi * V * M * grad(B), calibrated to clinically
+        reachable field gradients (sub-nN for a 5 um robot, i.e. ~mm/s self-propulsion)
+      * Stokes drag with near-wall hindered mobility (Faxen parallel / Brenner normal)
+      * thermal Brownian diffusion (physically negligible at mm vessel scale, kept exact)
+  - Vessel wall containment (radial projection onto the tube-union lumen + contact tracking)
+  - Adaptive sub-stepping so one control period never advects the robot further than a
+    fraction of the local lumen radius, at any flow regime (rest flow ... balloon occlusion)
+
+Regime note: at physiological coronary flow (0.1-0.5 m/s) a 5 um robot cannot out-swim the
+blood. Active steering only acts laterally, choosing which streamlines (and therefore which
+branch) the robot rides. Meaningful steering needs reduced flow (e.g. balloon occlusion).
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
 from cardio_env.digital_env import DigitalVascularEnv, GeometryQuery
 
 BOLTZMANN_K = 1.380649e-23  # J / K
+MAGNETITE_SATURATION_A_PER_M = 4.8e5  # bulk Fe3O4 saturation magnetisation (A / m)
+
+# Faxen/Brenner series lose validity as the gap closes; cap a/h so mobility stays finite.
+_WALL_LAMBDA_MAX = 0.95
+# A robot whose clearance is within this distance of the wall counts as touching it.
+CONTACT_TOL_M = 1.0e-9
+
+
+def magnetic_gradient_force(
+    radius_m: float,
+    magnetization_a_per_m: float,
+    magnetic_volume_fraction: float,
+    field_gradient_t_per_m: float,
+) -> float:
+    """
+    Saturated magnetic pulling force on a composite sphere: F = phi * (4/3 pi a^3) * M * grad(B).
+
+    Units: m^3 * (A/m) * (T/m) = A * T * m = N   (since 1 T = 1 N / (A * m)).
+    """
+    volume = (4.0 / 3.0) * math.pi * radius_m**3
+    return float(magnetic_volume_fraction * volume * magnetization_a_per_m * field_gradient_t_per_m)
+
+
+def wall_mobility_factors(radius_m: float, gap_center_to_wall_m: float) -> tuple[float, float]:
+    """
+    Near-wall mobility reduction (parallel, normal) for a sphere of radius a whose centre is a
+    distance h from a plane wall, with lambda = a / h (capped at 0.95):
+      parallel (Faxen):  1 - 9/16 l + 1/8 l^3 - 45/256 l^4 - 1/16 l^5
+      normal (Brenner):  1 - 9/8 l + 1/2 l^3 - 57/100 l^4 + 1/5 l^5 + 7/200 l^11 - 1/25 l^12
+    Both are 1 far from the wall and decrease monotonically toward contact.
+    """
+    if gap_center_to_wall_m <= 0.0:
+        lam = _WALL_LAMBDA_MAX
+    else:
+        lam = min(radius_m / gap_center_to_wall_m, _WALL_LAMBDA_MAX)
+    m_par = 1.0 - (9.0 / 16.0) * lam + (1.0 / 8.0) * lam**3 - (45.0 / 256.0) * lam**4 - (1.0 / 16.0) * lam**5
+    m_perp = (
+        1.0
+        - (9.0 / 8.0) * lam
+        + 0.5 * lam**3
+        - 0.57 * lam**4
+        + 0.2 * lam**5
+        + 0.035 * lam**11
+        - 0.04 * lam**12
+    )
+    return float(m_par), float(m_perp)
 
 
 @dataclass
@@ -64,7 +119,8 @@ class HemodynamicField:
         """
         Return dimensionless cardiac flow modulation w(t) with unit cycle-average.
         In 'coronary_diastolic' mode, flow is throttled during systole (phi < 0.35)
-        and surges during diastole (phi >= 0.35).
+        and surges during diastole (phi >= 0.35). Aortic pressure (sin pulse below) peaks
+        in systole, so pressure and coronary flow are deliberately out of phase.
         """
         if self.cfg.waveform == "sinusoidal":
             return 1.0 + self.cfg.pulsatility * math.sin(
@@ -82,7 +138,9 @@ class HemodynamicField:
 
         raise ValueError(f"Unsupported waveform '{self.cfg.waveform}'")
 
-    def evaluate(self, pos: np.ndarray, t: float, geom: GeometryQuery | None = None) -> tuple[np.ndarray, float, GeometryQuery]:
+    def evaluate(
+        self, pos: np.ndarray, t: float, geom: GeometryQuery | None = None
+    ) -> tuple[np.ndarray, float, GeometryQuery]:
         """Evaluate (v_flow, pressure_pa, geometry_query) at 3D coordinate pos and time t."""
         q_geom = geom or self.env.query_geometry(pos)
         seg = self.env.segments[q_geom.segment_id]
@@ -92,7 +150,8 @@ class HemodynamicField:
         area = math.pi * (q_geom.local_radius ** 2)
         v_mean = (seg.flow_rate * mod) / max(area, 1e-18)
 
-        # Radial Poiseuille/Womersley profile with no-slip boundary condition at wall
+        # Radial Poiseuille/Womersley profile with no-slip boundary condition at wall;
+        # (n + 2) / n normalises the disk-average of (1 - rho^n) back to v_mean.
         rho = q_geom.normalized_radius
         if rho >= 1.0:
             v_mag = 0.0
@@ -100,9 +159,15 @@ class HemodynamicField:
             n = self.cfg.profile_exponent
             v_mag = v_mean * ((n + 2.0) / n) * (1.0 - (rho ** n))
 
+        # Continuity in a tapering tube: with a self-similar profile, streamlines keep their
+        # normalised radius rho, so r = rho R(s) and dr/dt = rho R'(s) ds/dt. Without this
+        # radial term, near-wall tracers would be driven into converging (stenotic) walls.
         v_flow = q_geom.tangent * v_mag
+        if q_geom.radial_distance > 1e-12 and v_mag != 0.0:
+            dr_ds = self.env.radius_gradient(q_geom)
+            r_hat = q_geom.radial_vector / q_geom.radial_distance
+            v_flow = v_flow + (rho * dr_ds * v_mag) * r_hat
 
-        # Dynamic pressure combines spatial drop with cardiac pulse wave
         pulse_pa = (
             0.5
             * self.cfg.pulse_pressure_mmhg
@@ -115,23 +180,64 @@ class HemodynamicField:
 
 @dataclass
 class MicrorobotConfig:
-    """Physical parameters for a low-Reynolds spherical/composite microrobot."""
+    """
+    Physical parameters for a magnetically actuated spherical microrobot.
 
-    radius_m: float = 5.0e-6         # 5 um radius
-    density_kg_m3: float = 2500.0    # magnetic composite density
-    temperature_k: float = 310.15    # 37 C physiological temperature
-    max_force_n: float = 6.0e-8      # 60 nN bounded external magnetic/propulsion thrust
+    Default actuation: 5 um radius sphere, 50 vol% magnetite (M_s = 4.8e5 A/m) pulled by a
+    2 T/m field gradient -> F = 0.5 * 5.236e-16 m^3 * 4.8e5 A/m * 2 T/m = 2.51e-10 N.
+    With blood viscosity 3.5 mPa s the Stokes drag is 3.30e-7 N s/m, so the free-space
+    self-propulsion speed is ~0.76 mm/s, consistent with published gradient-pulled
+    microrobots (um/s .. mm/s). Set `max_force_n` explicitly to override the derivation.
+    """
+
+    radius_m: float = 5.0e-6
+    density_kg_m3: float = 2500.0
+    temperature_k: float = 310.15                # 37 C physiological temperature
+    magnetization_a_per_m: float = MAGNETITE_SATURATION_A_PER_M
+    magnetic_volume_fraction: float = 0.5
+    field_gradient_t_per_m: float = 2.0
+    max_force_n: float | None = None             # None -> derived from the magnetic parameters
     enable_brownian: bool = True
-    wall_margin_m: float = 0.0       # optional safety margin inside lumen wall
+    enable_wall_hindrance: bool = True
+    wall_margin_m: float = 0.0
     seed: int = 42
 
     def __post_init__(self) -> None:
+        for name in (
+            "radius_m", "density_kg_m3", "temperature_k", "magnetization_a_per_m",
+            "magnetic_volume_fraction", "field_gradient_t_per_m", "wall_margin_m",
+        ):
+            if not math.isfinite(getattr(self, name)):
+                raise ValueError(f"{name} must be finite, got {getattr(self, name)}")
+        if self.max_force_n is not None and not math.isfinite(self.max_force_n):
+            raise ValueError(f"max_force_n must be finite, got {self.max_force_n}")
         if self.radius_m <= 0.0:
             raise ValueError(f"radius_m must be positive, got {self.radius_m}")
-        if self.max_force_n < 0.0:
-            raise ValueError(f"max_force_n must be non-negative, got {self.max_force_n}")
         if self.temperature_k < 0.0:
             raise ValueError(f"temperature_k must be non-negative, got {self.temperature_k}")
+        if not 0.0 < self.magnetic_volume_fraction <= 1.0:
+            raise ValueError(
+                f"magnetic_volume_fraction must be in (0, 1], got {self.magnetic_volume_fraction}"
+            )
+        if self.magnetization_a_per_m < 0.0:
+            raise ValueError(f"magnetization_a_per_m must be non-negative, got {self.magnetization_a_per_m}")
+        if self.field_gradient_t_per_m < 0.0:
+            raise ValueError(f"field_gradient_t_per_m must be non-negative, got {self.field_gradient_t_per_m}")
+        if self.max_force_n is None:
+            self.max_force_n = magnetic_gradient_force(
+                self.radius_m,
+                self.magnetization_a_per_m,
+                self.magnetic_volume_fraction,
+                self.field_gradient_t_per_m,
+            )
+        if self.max_force_n < 0.0:
+            raise ValueError(f"max_force_n must be non-negative, got {self.max_force_n}")
+
+    @property
+    def force_limit_n(self) -> float:
+        """Resolved actuation bound (N); always set after __post_init__."""
+        assert self.max_force_n is not None
+        return float(self.max_force_n)
 
 
 @dataclass
@@ -144,8 +250,12 @@ class MicrorobotState:
     wall_clearance_m: float = 0.0
     pressure_mmhg: float = 0.0
     reynolds_number: float = 0.0
-    collided: bool = False
+    collided: bool = False          # touched the wall at any point during the last step / period
+    in_contact: bool = False        # touching the wall at the end of the last physics sub-step
+    contact_onsets: int = 0         # free -> contact transitions during the last step / control period
+    min_clearance_m: float = math.inf  # minimum clearance over the sub-steps of the last period
     last_geom: GeometryQuery | None = field(default=None, repr=False, compare=False)
+    last_v_flow: np.ndarray | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass
@@ -174,8 +284,9 @@ class SimulationTrace:
 
 class MicrorobotSimulator:
     """
-    Phase 3 overdamped Langevin SDE integrator enforcing vascular wall constraints:
-        dx = [V_flow(x, t) + clip(F_act, F_max) / gamma] dt + sqrt(2 D dt) eta
+    Overdamped Langevin integrator (Euler-Maruyama) enforcing vascular wall constraints:
+        dx = [V_flow(x, t) + M(h) F_act / gamma] dt + sqrt(2 D dt) M(h)^(1/2) eta
+    where M(h) is the anisotropic near-wall mobility (parallel / normal to the wall).
     """
 
     def __init__(
@@ -200,6 +311,11 @@ class MicrorobotSimulator:
         return (BOLTZMANN_K * self.cfg.temperature_k) / self.stokes_drag_coeff
 
     @property
+    def max_self_speed(self) -> float:
+        """Free-space actuation speed F_max / gamma (m / s)."""
+        return self.cfg.force_limit_n / self.stokes_drag_coeff
+
+    @property
     def momentum_relaxation_time(self) -> float:
         """Inertial relaxation timescale tau = m / gamma (seconds); tau << dt justifies overdamped SDE."""
         mass = (4.0 / 3.0) * math.pi * (self.cfg.radius_m ** 3) * self.cfg.density_kg_m3
@@ -208,17 +324,23 @@ class MicrorobotSimulator:
     def create_state(self, pos: np.ndarray, t: float = 0.0) -> MicrorobotState:
         """Initialize a valid MicrorobotState inside the vessel lumen at passive equilibrium."""
         pos_arr = np.asarray(pos, dtype=np.float64).reshape(3)
-        pos_clamped, geom, collided = self._enforce_wall_constraint(pos_arr)
-        _, p_pa, _ = self.hemo.evaluate(pos_clamped, t, geom=geom)
+        pos_clamped, geom, projected = self._enforce_wall_constraint(pos_arr)
+        v_flow, p_pa, _ = self.hemo.evaluate(pos_clamped, t, geom=geom)
+        clearance = geom.wall_clearance - self.cfg.radius_m
+        touching = projected or clearance <= self.cfg.wall_margin_m + CONTACT_TOL_M
         return MicrorobotState(
             pos=pos_clamped,
             t=t,
             segment_id=geom.segment_id,
-            wall_clearance_m=geom.wall_clearance - self.cfg.radius_m,
+            wall_clearance_m=clearance,
             pressure_mmhg=p_pa / self.env.MMHG_TO_PA,
             reynolds_number=0.0,
-            collided=collided,
+            collided=touching,
+            in_contact=touching,
+            contact_onsets=int(touching),
+            min_clearance_m=clearance,
             last_geom=geom,
+            last_v_flow=v_flow,
         )
 
     def _compute_reynolds(self, rel_speed: float) -> float:
@@ -230,7 +352,7 @@ class MicrorobotSimulator:
 
     def _enforce_wall_constraint(self, pos: np.ndarray) -> tuple[np.ndarray, GeometryQuery, bool]:
         """
-        Enforce lumen containment constraint: d_perp <= R(s) - R_bot - wall_margin_m.
+        Enforce lumen containment: d_perp <= R(s) - R_bot - wall_margin_m in the governing tube.
         Runs up to two radial projections to handle curved sub-segment transitions.
         Returns (constrained_pos, updated_query, collided).
         """
@@ -247,6 +369,24 @@ class MicrorobotSimulator:
             geom = self.env.query_geometry(cur_pos)
         return cur_pos, geom, collided
 
+    def _mobility_split(self, geom: GeometryQuery) -> tuple[np.ndarray | None, float, float]:
+        """Return (outward wall normal or None, parallel mobility, normal mobility) at `geom`."""
+        if not self.cfg.enable_wall_hindrance or geom.radial_distance <= 1e-12:
+            return None, 1.0, 1.0
+        normal = geom.radial_vector / geom.radial_distance
+        gap = geom.local_radius - geom.radial_distance
+        m_par, m_perp = wall_mobility_factors(self.cfg.radius_m, gap)
+        return normal, m_par, m_perp
+
+    def clip_force(self, actuation_force_n: np.ndarray) -> np.ndarray:
+        """Clip a commanded force vector to the actuation ball ||F|| <= F_max."""
+        force = np.asarray(actuation_force_n, dtype=np.float64).reshape(3)
+        f_mag = float(np.linalg.norm(force))
+        f_max = self.cfg.force_limit_n
+        if f_mag > f_max and f_mag > 0.0:
+            force = force * (f_max / f_mag)
+        return force
+
     def step(
         self,
         state: MicrorobotState,
@@ -254,59 +394,157 @@ class MicrorobotSimulator:
         dt: float,
     ) -> tuple[MicrorobotState, np.ndarray, np.ndarray, np.ndarray]:
         """
-        Advance microrobot by dt under flow advection, bounded actuation, Brownian noise,
-        and vessel wall constraints.
+        Advance the microrobot by one Euler-Maruyama step of length dt under flow advection,
+        bounded actuation, wall-hindered mobility, Brownian noise and wall constraints.
+
+        The flow is always re-evaluated from the current field, so a state created before a
+        hydraulic change (e.g. balloon inflation) is advected by the new flow.
 
         Returns:
             (next_state, clipped_force_n, v_flow, v_bot_effective)
         """
-        force = np.asarray(actuation_force_n, dtype=np.float64).reshape(3)
-        f_mag = float(np.linalg.norm(force))
-        if f_mag > self.cfg.max_force_n and f_mag > 0.0:
-            force = force * (self.cfg.max_force_n / f_mag)
-
         geom_cur = state.last_geom or self.env.query_geometry(state.pos)
         v_flow, _, _ = self.hemo.evaluate(state.pos, state.t, geom=geom_cur)
+        return self._step(state, self.clip_force(actuation_force_n), dt, v_flow)
 
+    def _step(
+        self,
+        state: MicrorobotState,
+        force: np.ndarray,
+        dt: float,
+        v_flow: np.ndarray,
+    ) -> tuple[MicrorobotState, np.ndarray, np.ndarray, np.ndarray]:
+        """One Euler-Maruyama step given an already clipped force and the flow at state.pos."""
+        geom_cur = state.last_geom or self.env.query_geometry(state.pos)
         gamma = self.stokes_drag_coeff
-        v_drift = v_flow + force / gamma
+        normal, m_par, m_perp = self._mobility_split(geom_cur)
+        if normal is None:
+            v_act = force / gamma
+        else:
+            f_n = float(np.dot(force, normal)) * normal
+            v_act = (m_par * (force - f_n) + m_perp * f_n) / gamma
 
         noise = np.zeros(3, dtype=np.float64)
-        if self.cfg.enable_brownian and dt > 0.0:
+        if self.cfg.enable_brownian and dt > 0.0 and self.cfg.temperature_k > 0.0:
             sigma = math.sqrt(2.0 * self.diffusivity * dt)
-            noise = self.rng.normal(0.0, sigma, size=3)
+            xi = self.rng.normal(0.0, sigma, size=3)
+            if normal is None:
+                noise = xi
+            else:
+                xi_n = float(np.dot(xi, normal)) * normal
+                noise = math.sqrt(m_par) * (xi - xi_n) + math.sqrt(m_perp) * xi_n
 
-        pos_cand = state.pos + v_drift * dt + noise
-        pos_next, geom_next, collided = self._enforce_wall_constraint(pos_cand)
+        pos_cand = state.pos + (v_flow + v_act) * dt + noise
+        pos_next, geom_next, projected = self._enforce_wall_constraint(pos_cand)
 
         t_next = state.t + dt
-        _, p_pa_next, _ = self.hemo.evaluate(pos_next, t_next, geom=geom_next)
+        v_flow_next, p_pa_next, _ = self.hemo.evaluate(pos_next, t_next, geom=geom_next)
         v_bot_eff = (pos_next - state.pos) / max(dt, 1e-12)
         v_rel = float(np.linalg.norm(v_bot_eff - v_flow))
         re_bot = self._compute_reynolds(v_rel)
 
+        clearance = geom_next.wall_clearance - self.cfg.radius_m
+        # Contact is a geometric state (resting on the wall counts), not only a projection event
+        touching = projected or clearance <= self.cfg.wall_margin_m + CONTACT_TOL_M
         next_state = MicrorobotState(
             pos=pos_next,
             t=t_next,
             segment_id=geom_next.segment_id,
-            wall_clearance_m=geom_next.wall_clearance - self.cfg.radius_m,
+            wall_clearance_m=clearance,
             pressure_mmhg=p_pa_next / self.env.MMHG_TO_PA,
             reynolds_number=re_bot,
-            collided=collided,
+            collided=touching,
+            in_contact=touching,
+            contact_onsets=int(touching and not state.in_contact),
+            min_clearance_m=clearance,
             last_geom=geom_next,
+            last_v_flow=v_flow_next,
         )
         return next_state, force, v_flow, v_bot_eff
+
+    def advance(
+        self,
+        state: MicrorobotState,
+        actuation_force_n: np.ndarray,
+        dt: float,
+        max_disp_m: float = 2.0e-4,
+        max_substeps: int = 400,
+    ) -> tuple[MicrorobotState, np.ndarray, np.ndarray, np.ndarray]:
+        """
+        Hold `actuation_force_n` for one control period `dt`, integrating with adaptive
+        Euler-Maruyama sub-steps. Before every sub-step the step length is re-chosen from the
+        *current* local flow and radius so the deterministic drift (flow + actuation, with a
+        1.5x allowance for flow changes within the sub-step) moves at most
+        min(max_disp_m, R/4). Brownian increments are not part of this bound; they are
+        ~sqrt(2 D h), i.e. nanometres for micron-scale robots.
+
+        Returns (next_state, clipped_force_n, v_flow_at_start, mean_bot_velocity). The returned
+        state aggregates the period: `collided` is True if any sub-step touched the wall,
+        `contact_onsets` counts free -> contact transitions, `min_clearance_m` is the minimum
+        clearance over all sub-steps, and `in_contact` reflects the final sub-step only.
+
+        Raises ValueError if dt is not positive and finite, or if honouring the displacement
+        bound needs more than `max_substeps` sub-steps (only reachable with a very long dt).
+        """
+        if not (math.isfinite(dt) and dt > 0.0):
+            raise ValueError(f"dt must be positive and finite, got {dt}")
+        if not (math.isfinite(max_disp_m) and max_disp_m > 0.0):
+            raise ValueError(f"max_disp_m must be positive and finite, got {max_disp_m}")
+        force = self.clip_force(actuation_force_n)
+        # Refresh the flow at the entry point: the field may have changed since `state` was
+        # made (hydraulics, waveform). Within this call the field is fixed, so each sub-step
+        # reuses the flow its predecessor evaluated at its end point.
+        geom0 = state.last_geom or self.env.query_geometry(state.pos)
+        v_flow0, _, _ = self.hemo.evaluate(state.pos, state.t, geom=geom0)
+        cur = replace(state, last_geom=geom0, last_v_flow=v_flow0)
+        v_self = self.max_self_speed
+
+        start_pos = state.pos.copy()
+        any_collision = False
+        onsets = 0
+        min_clear = math.inf
+        t_rem = dt
+        n_sub = 0
+        while t_rem > 0.0:
+            assert cur.last_geom is not None and cur.last_v_flow is not None
+            disp_cap = min(max_disp_m, 0.25 * cur.last_geom.local_radius)
+            drift = 1.5 * float(np.linalg.norm(cur.last_v_flow)) + v_self
+            h = t_rem if drift <= 0.0 else min(t_rem, disp_cap / drift)
+            if t_rem - h <= 1e-9 * dt:
+                h = t_rem
+            n_sub += 1
+            if n_sub > max_substeps:
+                raise ValueError(
+                    f"dt={dt} s needs more than max_substeps={max_substeps} sub-steps to keep each "
+                    f"below {disp_cap:.2e} m; use a shorter control period"
+                )
+            cur, _, _, _ = self._step(cur, force, h, cur.last_v_flow)
+            any_collision = any_collision or cur.collided
+            onsets += cur.contact_onsets
+            min_clear = min(min_clear, cur.wall_clearance_m)
+            t_rem -= h
+        cur.collided = any_collision
+        cur.contact_onsets = onsets
+        cur.min_clearance_m = min_clear
+        v_mean = (cur.pos - start_pos) / dt
+        return cur, force, v_flow0, v_mean
 
     def simulate(
         self,
         start_pos: np.ndarray,
         controller_fn: Callable[[MicrorobotState, DigitalVascularEnv], np.ndarray],
-        dt: float = 2.0e-3,
-        max_steps: int = 450,
+        dt: float = 2.0e-2,
+        max_steps: int = 1500,
         stop_at_distal_tip: str | None = None,
         goal_tol_m: float = 1.5e-3,
+        stop_at_any_outlet: bool = False,
     ) -> SimulationTrace:
-        """Roll out a closed-loop microrobot trajectory with full physics telemetry."""
+        """
+        Roll out a closed-loop microrobot trajectory (control period dt) with full telemetry.
+        Stops early at `stop_at_distal_tip`, or at any outlet if `stop_at_any_outlet` is set;
+        otherwise runs exactly `max_steps` control periods. `wall_clearances_m` records the
+        minimum clearance within each period.
+        """
         state = self.create_state(start_pos, t=0.0)
         goal_pos = (
             self.env.graph.nodes[stop_at_distal_tip]["pos"]
@@ -327,7 +565,7 @@ class MicrorobotSimulator:
 
         for _ in range(max_steps):
             f_cmd = controller_fn(state, self.env)
-            state, f_applied, v_flow, v_bot = self.step(state, f_cmd, dt)
+            state, f_applied, v_flow, v_bot = self.advance(state, f_cmd, dt)
 
             times.append(state.t)
             positions.append(state.pos.copy())
@@ -335,13 +573,18 @@ class MicrorobotSimulator:
             flow_vels.append(v_flow)
             forces.append(f_applied)
             pressures.append(state.pressure_mmhg)
-            clearances.append(state.wall_clearance_m)
+            clearances.append(state.min_clearance_m)
             reynolds.append(state.reynolds_number)
             collisions.append(state.collided)
             segments.append(state.segment_id)
 
             if goal_pos is not None and np.linalg.norm(state.pos - goal_pos) <= goal_tol_m:
                 break
+            if stop_at_any_outlet and self.env.terminal_outlet_of(state.segment_id) is not None:
+                seg = self.env.segments[state.segment_id]
+                geom = state.last_geom
+                if geom is not None and geom.s_arc >= seg.length - goal_tol_m:
+                    break
 
         return SimulationTrace(
             times=np.asarray(times),

@@ -8,9 +8,11 @@ Demonstrates:
              Murray flow splits, and continuous centerline/wall-clearance queries)
   - Phase 3: Pulsatile coronary hemodynamics + Overdamped Langevin microrobot dynamics
              + vessel wall constraints across three trajectories:
-               1. Passive Tracer (F_act = 0)
-               2. Steered Microrobot -> LAD_dist_tip (traversing the 48% LAD stenosis)
-               3. Steered Microrobot -> OM1_tip (branching through LCx -> OM1)
+               1. Passive tracer at resting coronary flow (F_act = 0)
+               2. Waypoint-steered robot -> LAD_dist_tip at resting flow
+               3. Same controller -> LAD_dist_tip under proximal balloon occlusion (2% flow)
+             With calibrated sub-nN actuation, (2) is indistinguishable from (1): a 5 um robot
+             cannot out-swim 0.25 m/s blood. Only under reduced flow does steering matter.
 
 Run headless (saves PNGs):
     .venv/Scripts/python.exe demo_phase3_physics.py
@@ -96,9 +98,9 @@ def save_telemetry_figure(
         ax.grid(True, alpha=0.22, linestyle="--")
 
     colors = {
-        "Passive Tracer": "#facc15",
-        "Steered -> LAD (Stenosis)": "#38bdf8",
-        "Steered -> OM1 (LCx)": "#22c55e",
+        "Passive (rest flow)": "#facc15",
+        "Steered -> LAD (rest flow)": "#38bdf8",
+        "Steered -> LAD (balloon 2%)": "#22c55e",
     }
 
     # Panel 1: Blood Flow Speed & Bot Speed
@@ -173,9 +175,9 @@ def render_3d_trajectories(
     plotter.add_mesh(pv_lumen, color="#fb7185", opacity=0.30, smooth_shading=True, specular=0.45)
 
     traj_colors = {
-        "Passive Tracer": "#facc15",
-        "Steered -> LAD (Stenosis)": "#38bdf8",
-        "Steered -> OM1 (LCx)": "#22c55e",
+        "Passive (rest flow)": "#facc15",
+        "Steered -> LAD (rest flow)": "#38bdf8",
+        "Steered -> LAD (balloon 2%)": "#22c55e",
     }
     for label, tr in traces.items():
         line = pv.lines_from_points(tr.positions)
@@ -230,45 +232,48 @@ def main() -> None:
     assets_dir = Path(__file__).resolve().parent / "exported_assets"
     env = DigitalVascularEnv(assets_dir=assets_dir, load_trimesh=True)
     hemo = HemodynamicField(env, HemodynamicConfig(waveform="coronary_diastolic", pulsatility=0.65))
-    sim = MicrorobotSimulator(env, hemo, MicrorobotConfig(radius_m=5.0e-6, max_force_n=6.0e-8, seed=7))
+    sim = MicrorobotSimulator(env, hemo, MicrorobotConfig(seed=7))
 
     print(f"[Phase 2] Loaded Vascular DAG: {env.graph.number_of_nodes()} nodes, {env.graph.number_of_edges()} edges")
-    print(f"[Phase 3] Stokes gamma={sim.stokes_drag_coeff:.3e} N*s/m | Diffusivity D={sim.diffusivity:.3e} m^2/s | tau={sim.momentum_relaxation_time:.3e} s")
+    print(f"[Phase 3] F_max={sim.cfg.force_limit_n:.3e} N | v_self={sim.max_self_speed * 1e3:.3f} mm/s | gamma={sim.stokes_drag_coeff:.3e} N*s/m | Diffusivity D={sim.diffusivity:.3e} m^2/s | tau={sim.momentum_relaxation_time:.3e} s")
 
     # Start slightly downstream inside LMCA so flow carries smoothly into bifurcation
     start_pos = env.segments["LMCA"].centerline[4]
 
     wp_lad = env.path_waypoints("root", "lad_dist_tip", stride=2)
-    wp_om1 = env.path_waypoints("root", "om1_tip", stride=2)
 
+    rest_speed = env.inlet_mean_speed
     traces = {
-        "Passive Tracer": sim.simulate(
+        "Passive (rest flow)": sim.simulate(start_pos, lambda s, e: np.zeros(3), dt=2.0e-2, max_steps=300, stop_at_any_outlet=True),
+        "Steered -> LAD (rest flow)": sim.simulate(
             start_pos,
-            lambda s, e: np.zeros(3),
-            dt=2.0e-3,
-            max_steps=450,
-        ),
-        "Steered -> LAD (Stenosis)": sim.simulate(
-            start_pos,
-            make_branch_steering_controller(wp_lad, sim.cfg.max_force_n),
-            dt=2.0e-3,
-            max_steps=500,
+            make_branch_steering_controller(wp_lad, sim.cfg.force_limit_n),
+            dt=2.0e-2,
+            max_steps=300,
             stop_at_distal_tip="lad_dist_tip",
-        ),
-        "Steered -> OM1 (LCx)": sim.simulate(
-            start_pos,
-            make_branch_steering_controller(wp_om1, sim.cfg.max_force_n),
-            dt=2.0e-3,
-            max_steps=500,
-            stop_at_distal_tip="om1_tip",
+            stop_at_any_outlet=True,  # at rest flow the robot may be swept into another branch
         ),
     }
+    env.set_hydraulics(inlet_mean_speed=0.02 * rest_speed)
+    traces["Steered -> LAD (balloon 2%)"] = sim.simulate(
+        start_pos,
+        make_branch_steering_controller(wp_lad, sim.cfg.force_limit_n),
+        dt=2.0e-2,
+        max_steps=1500,
+        stop_at_distal_tip="lad_dist_tip",
+    )
+    env.set_hydraulics(inlet_mean_speed=rest_speed)
 
     for name, tr in traces.items():
         max_v = float(np.max(np.linalg.norm(tr.flow_velocities, axis=1)))
         max_re = float(np.max(tr.reynolds_numbers))
+        end_seg = tr.segments[-1]
+        end_geom = env.query_geometry(tr.positions[-1])
+        outlet = env.terminal_outlet_of(end_seg)
+        at_outlet = outlet is not None and end_geom.s_arc >= env.segments[end_seg].length - 1.5e-3
+        reached = outlet if at_outlet else "none"
         print(
-            f"[Trace]   {name:28s} | steps={len(tr.times)-1:3d} | end_seg={tr.segments[-1]:8s} | "
+            f"[Trace]   {name:28s} | steps={len(tr.times)-1:3d} | end_seg={end_seg:8s} | outlet={reached:13s} | "
             f"max_flow={max_v:.3f} m/s | min_clear={tr.min_wall_clearance_um:6.1f} um | "
             f"collisions={tr.total_collisions} | max_Re={max_re:.3f}"
         )

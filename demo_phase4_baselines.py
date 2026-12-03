@@ -1,27 +1,35 @@
 """
 demo_phase4_baselines.py
 ========================
-Phase 4 Benchmark & Visual Comparison for Cardio-Env 2.0.
+Phase 4 benchmark for Cardio-Env 2.0 (calibrated small-robot regime).
 
-Compares 4 classical planners across all 5 distal coronary targets under:
-  1. Nominal Physiology
-  2. Tachycardia + High Pulsatility (120 bpm, Gamma=0.90)
-  3. High Viscosity (+35%) + Noisy Sensing Shift
+Compares planners (passive drift, flow-blind, potential field, streamline selection, each
+optionally wrapped in the robust CBF safety filter) on all 5 distal coronary targets under:
+  1. Rest flow (100%)                       - physiological resting coronary flow
+  2. Partial occlusion (10%)
+  3. Balloon occlusion (2%)                 - proximal balloon, near-stasis
+  4. Balloon + shifts                       - 2% flow, 108 bpm, Gamma 0.9, +20% viscosity,
+                                              70% field strength, 100 um localisation noise,
+                                              10% flow-sensing noise
+
+Headline numbers use EVAL_SEEDS (20 per target), disjoint from the TUNING_SEEDS used to
+choose planner parameters. Rates carry Wilson 95% intervals.
 
 Outputs:
-  - Printed benchmark table (Success, Safe Success, Efficiency, Collisions, Clearance, Effort, CPU us/step)
-  - exported_assets/phase4_baselines_benchmark.png (2x2 bar charts)
-  - exported_assets/phase4_3d_comparison.png (3D trajectories reaching OM1 under shift)
+  - results/phase4_benchmark.md (tables with confidence intervals; tracked in git)
+  - exported_assets/phase4_baselines_benchmark.png
+  - exported_assets/phase4_3d_comparison.png
 
 Run:
-    .venv/Scripts/python.exe demo_phase4_baselines.py
-Interactive 3D view:
-    .venv/Scripts/python.exe demo_phase4_baselines.py --show
+    .venv/Scripts/python.exe demo_phase4_baselines.py            # full evaluation (~10 min)
+    .venv/Scripts/python.exe demo_phase4_baselines.py --quick    # 3 seeds per target
+    .venv/Scripts/python.exe demo_phase4_baselines.py --show     # interactive 3D view
 """
 
 from __future__ import annotations
 
 import argparse
+import time
 from pathlib import Path
 
 import matplotlib
@@ -31,66 +39,91 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pyvista as pv  # noqa: E402
 
-from cardio_env import (
+from cardio_env import (  # noqa: E402
+    EVAL_SEEDS,
     AggregateMetrics,
     CardioNavEnv,
+    CBFSafetyFilter,
     DistributionShiftConfig,
     EpisodeResult,
     FlowAwarePotentialPlanner,
     GradientOnlyPlanner,
     GraphGuidedPlanner,
+    PassiveDriftPlanner,
     RiskAwareGraphCBFPlanner,
     add_studio_lighting,
     compute_cardiac_camera,
     evaluate_planners,
+    format_summary_table,
+    paired_difference_ci,
 )
 
+PLANNER_COLORS = ["#94a3b8", "#ef4444", "#fca5a5", "#f59e0b", "#fde68a", "#38bdf8", "#22c55e"]
 
-def print_summary_table(summaries: list[AggregateMetrics]) -> None:
-    """Print structured comparison table across scenarios and planners."""
-    header = (
-        f"{'Scenario':22s} | {'Planner':34s} | {'Succ%':>5s} | {'Safe%':>5s} | "
-        f"{'Eff%':>5s} | {'Colls':>6s} | {'MinClr(um)':>10s} | {'Effort':>6s} | {'us/step':>7s}"
-    )
-    print(header)
-    print("-" * len(header))
-    for m in summaries:
-        print(
-            f"{m.scenario_name:22s} | {m.planner_name:34s} | "
-            f"{m.success_rate_pct:5.1f} | {m.safe_success_rate_pct:5.1f} | "
-            f"{m.mean_efficiency_pct:5.1f} | {m.mean_collisions:6.1f} | "
-            f"{m.mean_min_clearance_um:10.1f} | {m.mean_effort:6.3f} | {m.planner_us_per_step:7.1f}"
-        )
+SCENARIOS = {
+    "Rest flow (100%)": DistributionShiftConfig(),
+    "Partial occlusion (10%)": DistributionShiftConfig(flow_scale=0.10),
+    "Balloon occlusion (2%)": DistributionShiftConfig(flow_scale=0.02),
+    "Balloon + shifts": DistributionShiftConfig(
+        flow_scale=0.02,
+        heart_rate_hz=1.8,
+        pulsatility=0.90,
+        viscosity_scale=1.20,
+        actuation_scale=0.70,
+        position_noise_std_m=1.0e-4,
+        flow_sense_noise_frac=0.10,
+    ),
+}
+
+
+def make_planners() -> list:
+    return [
+        PassiveDriftPlanner(),
+        GradientOnlyPlanner(),
+        CBFSafetyFilter(GradientOnlyPlanner()),
+        FlowAwarePotentialPlanner(),
+        CBFSafetyFilter(FlowAwarePotentialPlanner()),
+        GraphGuidedPlanner(),
+        RiskAwareGraphCBFPlanner(),
+    ]
 
 
 def save_benchmark_chart(summaries: list[AggregateMetrics], out_path: Path) -> None:
-    """Save 2x2 grouped bar chart comparing classical baselines across shifts."""
+    """2x2 grouped bars: success (seed-clustered 95% CI), safe success, contact %, time to goal."""
     scenarios = list(dict.fromkeys(m.scenario_name for m in summaries))
     planners = list(dict.fromkeys(m.planner_name for m in summaries))
     lookup = {(m.scenario_name, m.planner_name): m for m in summaries}
 
     plt.style.use("dark_background")
-    fig, axes = plt.subplots(2, 2, figsize=(14, 9), dpi=150)
+    fig, axes = plt.subplots(2, 2, figsize=(16, 10), dpi=150)
     fig.patch.set_facecolor("#0b1120")
     for ax in axes.flat:
         ax.set_facecolor("#111827")
         ax.grid(True, axis="y", alpha=0.22, linestyle="--")
 
-    colors = ["#ef4444", "#f59e0b", "#38bdf8", "#22c55e"]
     x = np.arange(len(scenarios))
-    width = 0.19
-
+    width = 0.8 / len(planners)
     panels = [
-        (axes[0, 0], "Navigation Success Rate (%)", lambda m: m.success_rate_pct, (0, 110)),
-        (axes[0, 1], "Collision-Free Success Rate (%)", lambda m: m.safe_success_rate_pct, (0, 110)),
-        (axes[1, 0], "Mean Wall Collisions / Episode", lambda m: m.mean_collisions, None),
-        (axes[1, 1], "Mean Minimum Wall Clearance (um)", lambda m: m.mean_min_clearance_um, None),
+        (axes[0, 0], "Success rate (%) with Wilson 95% CI", lambda m: m.success_rate_pct, lambda m: m.success_ci_pct, (0, 105)),
+        (axes[0, 1], "Contact-free success rate (%)", lambda m: m.safe_success_rate_pct, lambda m: m.safe_success_ci_pct, (0, 105)),
+        (axes[1, 0], "Control steps in wall contact (%)", lambda m: 100.0 * m.mean_contact_fraction, None, None),
+        (axes[1, 1], "Mean time to goal, successes (s)", lambda m: m.mean_time_to_goal_s, None, None),
     ]
-
-    for ax, title, getter, ylim in panels:
+    for ax, title, getter, ci_getter, ylim in panels:
         for i, p_name in enumerate(planners):
-            vals = [getter(lookup[(s, p_name)]) for s in scenarios]
-            ax.bar(x + (i - 1.5) * width, vals, width, label=p_name, color=colors[i], alpha=0.9)
+            ms = [lookup[(s, p_name)] for s in scenarios]
+            vals = np.array([getter(m) for m in ms])
+            offs = x + (i - (len(planners) - 1) / 2) * width
+            if ci_getter is not None:
+                cis = np.array([ci_getter(m) for m in ms])
+                yerr = np.vstack([vals - cis[:, 0], cis[:, 1] - vals])
+                ax.bar(offs, vals, width, yerr=yerr, capsize=2, label=p_name, color=PLANNER_COLORS[i], alpha=0.9, error_kw={"elinewidth": 0.8})
+            else:
+                # Undefined values (e.g. time to goal with zero successes) get no bar, not a zero bar
+                ok = np.isfinite(vals)
+                ax.bar(offs[ok], vals[ok], width, label=p_name, color=PLANNER_COLORS[i], alpha=0.9)
+                for xo in offs[~ok]:
+                    ax.text(xo, 0.0, "n/a", rotation=90, ha="center", va="bottom", fontsize=6, color="#94a3b8")
         ax.set_title(title, fontsize=11, fontweight="bold")
         ax.set_xticks(x)
         ax.set_xticklabels(scenarios, fontsize=9)
@@ -98,27 +131,74 @@ def save_benchmark_chart(summaries: list[AggregateMetrics], out_path: Path) -> N
             ax.set_ylim(*ylim)
 
     handles, labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(
-        handles,
-        labels,
-        loc="upper center",
-        bbox_to_anchor=(0.5, 0.945),
-        ncol=4,
-        fontsize=9.5,
-        frameon=True,
-        facecolor="#111827",
-        edgecolor="#334155",
-    )
-    fig.suptitle(
-        "Cardio-Env 2.0 Phase 4: Classical Navigation Baselines Under Distribution Shifts",
-        fontsize=13,
-        fontweight="bold",
-        color="white",
-        y=0.985,
-    )
-    fig.tight_layout(rect=(0, 0, 1, 0.895))
+    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.95), ncol=4, fontsize=9,
+               frameon=True, facecolor="#111827", edgecolor="#334155")
+    fig.suptitle("Cardio-Env 2.0 Phase 4: calibrated 5 um robot (0.76 mm/s) across coronary flow regimes",
+                 fontsize=13, fontweight="bold", color="white", y=0.99)
+    fig.tight_layout(rect=(0, 0, 1, 0.87))
     fig.savefig(out_path, dpi=150)
     plt.close(fig)
+
+
+def write_markdown_report(
+    summaries: list[AggregateMetrics],
+    raw: list[EpisodeResult],
+    seeds: tuple[int, ...],
+    elapsed_s: float,
+    out_path: Path,
+    reference: str = PassiveDriftPlanner.name,
+) -> None:
+    lines = [
+        "# Phase 4 benchmark results",
+        "",
+        "Generated by `demo_phase4_baselines.py`. Robot: 5 um radius, F_max = 0.25 nN "
+        "(0.76 mm/s free-space speed). Control at 50 Hz, 30 s episode limit.",
+        f"Seeds: {len(seeds)} per target ({seeds[0]}..{seeds[-1]}), 5 targets -> {5 * len(seeds)} episodes per cell. "
+        f"Wall time {elapsed_s / 60:.1f} min.",
+        "Planner parameters were chosen on TUNING_SEEDS (0..9) only.",
+        "",
+        "Statistics: one seed fixes the release point, cardiac phase and noise stream for all five "
+        "targets, so seeds (not episodes) are the independent unit. Success intervals are Wilson "
+        "intervals at n_eff = number of seeds (valid for any within-seed correlation); contact and "
+        f"time intervals are Student-t over per-seed means. 'vs {reference}' is the paired "
+        "success-rate difference over matched (seed, target) episodes, Student-t over seeds; "
+        "an interval excluding 0 is a significant difference.",
+        "",
+    ]
+    for scen in dict.fromkeys(m.scenario_name for m in summaries):
+        lines += [f"## {scen}", "",
+                  f"| Planner | Success % [95% CI] | vs {reference} pp [95% CI] | Contact-free % [95% CI] "
+                  "| Wrong outlet | Inlet exit | Timeout | Time to goal s [95% CI] | Contact steps % | Min clearance um |",
+                  "|---|---|---|---|---|---|---|---|---|---|"]
+        ref_eps = [r for r in raw if r.scenario_name == scen and r.planner_name == reference]
+        for m in (m for m in summaries if m.scenario_name == scen):
+            eps = [r for r in raw if r.scenario_name == scen and r.planner_name == m.planner_name]
+            if m.planner_name == reference or not ref_eps:
+                d = "-"
+            else:
+                dm, dlo, dhi = paired_difference_ci(eps, ref_eps)
+                d = f"{100 * dm:+.1f}" + ("" if np.isnan(dlo) else f" [{100 * dlo:+.1f}, {100 * dhi:+.1f}]")
+            if np.isnan(m.mean_time_to_goal_s):
+                t = "n/a"
+            elif np.isnan(m.time_to_goal_ci_s[0]):
+                t = f"{m.mean_time_to_goal_s:.2f} (n=1)"
+            else:
+                t = f"{m.mean_time_to_goal_s:.2f} [{m.time_to_goal_ci_s[0]:.2f}, {m.time_to_goal_ci_s[1]:.2f}]"
+            lines.append(
+                f"| {m.planner_name} | {m.success_rate_pct:.1f} [{m.success_ci_pct[0]:.1f}, {m.success_ci_pct[1]:.1f}] | {d} "
+                f"| {m.safe_success_rate_pct:.1f} [{m.safe_success_ci_pct[0]:.1f}, {m.safe_success_ci_pct[1]:.1f}] "
+                f"| {m.outcome_counts['wrong_outlet']} | {m.outcome_counts['exited_inlet']} "
+                f"| {m.outcome_counts['timeout']} | {t} "
+                f"| {100 * m.mean_contact_fraction:.2f} | {m.mean_min_clearance_um:.0f} |"
+            )
+        uncert = [m for m in summaries if m.scenario_name == scen and m.cbf_uncertified_steps]
+        if uncert:
+            lines.append("")
+            lines.append("CBF fell back to its R_safe floor (guarantee not certified at this noise level) in: "
+                         + ", ".join(f"{m.planner_name} ({m.cbf_uncertified_steps} steps)" for m in uncert))
+        lines.append("")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text("\n".join(lines), encoding="utf-8")
 
 
 def render_3d_planner_comparison(
@@ -127,7 +207,7 @@ def render_3d_planner_comparison(
     out_path: Path,
     show_interactive: bool = False,
 ) -> None:
-    """Render 3D trajectories of all 4 planners targeting OM1 under High Visc + Noise shift."""
+    """Render 3D trajectories of every planner for one (scenario, target, seed) episode."""
     plotter = pv.Plotter(off_screen=not show_interactive, window_size=(1400, 1000))
     plotter.set_background("#0b1120", top="#1a2438")
     plotter.enable_anti_aliasing("msaa")
@@ -140,15 +220,8 @@ def render_3d_planner_comparison(
         plotter.add_mesh(pv_heart, color="#8b3a44", opacity=0.20, smooth_shading=True)
     plotter.add_mesh(pv_lumen, color="#fb7185", opacity=0.28, smooth_shading=True, specular=0.45)
 
-    p_colors = {
-        "Gradient-Only (Flow-Blind)": "#ef4444",
-        "Flow-Aware Potential Field": "#f59e0b",
-        "Graph-Guided (Dijkstra + FlowComp)": "#38bdf8",
-        "Risk-Aware Graph + CBF": "#22c55e",
-    }
-
-    for ep in episodes:
-        col = p_colors[ep.planner_name]
+    for i, ep in enumerate(episodes):
+        col = PLANNER_COLORS[i % len(PLANNER_COLORS)]
         plotter.add_mesh(pv.lines_from_points(ep.positions), color=col, line_width=4.0, label=ep.planner_name)
         plotter.add_points(ep.positions[-1:], color=col, point_size=12, render_points_as_spheres=True)
 
@@ -166,8 +239,7 @@ def render_3d_planner_comparison(
 
     plotter.add_legend(loc="lower left", bcolor="#0f172a", border=True, size=(0.33, 0.18))
     plotter.add_text(
-        "Cardio-Env 2.0 Phase 4: Planner Comparison (Target: OM1_tip)\n"
-        "High Viscosity (+35%) + Noisy Flow/Goal Sensing",
+        f"Cardio-Env 2.0 Phase 4: Planner Comparison (Target: OM1_tip)\n{episodes[0].scenario_name}",
         position="upper_left",
         font_size=11,
         color="white",
@@ -183,58 +255,34 @@ def render_3d_planner_comparison(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run Phase 4 classical navigation benchmark.")
+    parser = argparse.ArgumentParser(description="Run the Phase 4 navigation benchmark.")
     parser.add_argument("--show", action="store_true", help="Open interactive 3D comparison window.")
+    parser.add_argument("--quick", action="store_true", help="3 evaluation seeds per target instead of 20.")
     args = parser.parse_args()
 
-    assets_dir = Path(__file__).resolve().parent / "exported_assets"
-    env = CardioNavEnv(assets_dir=assets_dir, dt=2.0e-3, max_steps=500, load_trimesh=False)
+    root = Path(__file__).resolve().parent
+    assets_dir = root / "exported_assets"
+    env = CardioNavEnv(assets_dir=assets_dir)
+    seeds = EVAL_SEEDS[:3] if args.quick else EVAL_SEEDS
 
-    planners = [
-        GradientOnlyPlanner(),
-        FlowAwarePotentialPlanner(),
-        GraphGuidedPlanner(),
-        RiskAwareGraphCBFPlanner(),
-    ]
+    t0 = time.perf_counter()
+    summaries, raw_results = evaluate_planners(env, make_planners(), SCENARIOS, seeds=seeds)
+    elapsed = time.perf_counter() - t0
+    print(format_summary_table(summaries))
 
-    scenarios = {
-        "Nominal": DistributionShiftConfig(),
-        "Tachycardia + Pulse": DistributionShiftConfig(
-            viscosity_scale=0.90,
-            heart_rate_hz=2.0,
-            pulsatility=0.90,
-        ),
-        "High Visc + Noise": DistributionShiftConfig(
-            viscosity_scale=1.35,
-            heart_rate_hz=1.4,
-            pulsatility=0.80,
-            brownian_scale=5.0,
-            flow_sense_noise_std=0.04,
-            goal_noise_std=0.0004,
-        ),
-    }
-
-    summaries, raw_results = evaluate_planners(
-        env,
-        planners,
-        scenarios,
-        targets=CardioNavEnv.DISTAL_TARGETS,
-        seeds=(101, 202),
-    )
-    print_summary_table(summaries)
-
-    bench_png = assets_dir / "phase4_baselines_benchmark.png"
+    report = root / "results" / ("phase4_benchmark_quick.md" if args.quick else "phase4_benchmark.md")
+    write_markdown_report(summaries, raw_results, seeds, elapsed, report)
+    # Quick runs must not overwrite the full-benchmark chart
+    bench_png = assets_dir / ("phase4_baselines_benchmark_quick.png" if args.quick else "phase4_baselines_benchmark.png")
     save_benchmark_chart(summaries, bench_png)
 
-    # Pick one episode per planner targeting om1_tip under High Visc + Noise for 3D visual
     demo_eps = [
         r for r in raw_results
-        if r.scenario_name == "High Visc + Noise" and r.target_tip == "om1_tip" and r.seed == 101
+        if r.scenario_name == "Balloon occlusion (2%)" and r.target_tip == "om1_tip" and r.seed == seeds[0]
     ]
     comp_png = assets_dir / "phase4_3d_comparison.png"
     render_3d_planner_comparison(env, demo_eps, comp_png, show_interactive=args.show)
-    print(f"\n[Visual] Saved benchmark chart : {bench_png}")
-    print(f"[Visual] Saved 3D comparison   : {comp_png}")
+    print(f"\n[Report] {report}\n[Visual] {bench_png}\n[Visual] {comp_png}  ({elapsed / 60:.1f} min)")
 
 
 if __name__ == "__main__":

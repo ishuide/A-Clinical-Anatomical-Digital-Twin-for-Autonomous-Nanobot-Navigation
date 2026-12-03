@@ -1,0 +1,168 @@
+# Cardio-Env 2.0
+
+A physics-informed digital twin of the left coronary arterial tree for benchmarking how
+magnetically steered **small (5 µm) microrobots** can be navigated to a chosen distal branch.
+
+Blender builds the anatomy (`smoke_blender_export.py`); everything physical runs headless in
+NumPy (`cardio_env/`), exposed as a Gymnasium environment with classical baselines and a
+statistically honest benchmark.
+
+## Physical regime (read this first)
+
+| Quantity | Value | Source |
+|---|---|---|
+| Robot radius | 5 µm | config |
+| Actuation force | 0.25 nN | F = φ·V·M·∇B with 50 vol% magnetite (4.8e5 A/m), ∇B = 2 T/m |
+| Stokes drag (μ = 3.5 mPa·s) | 3.30e-7 N·s/m | 6πμa |
+| Free-space self speed | **0.76 mm/s** | F / γ |
+| Resting LMCA mean flow | **250 mm/s** | Doppler-typical, ~240 ml/min |
+| Particle Reynolds number | ~1e-5 – 1e-3 | ρ·v_rel·2a/μ |
+| Brownian step (20 ms) | ~16 nm | √(2Dt), D = 1.3e-14 m²/s — negligible vs mm lumen |
+
+A small robot is >300× slower than resting coronary blood. It **cannot swim upstream or
+"fight" the flow**; the only lever is *lateral*: which streamlines it rides into each
+bifurcation. The benchmark therefore spans flow regimes, from rest flow (where no controller
+beats passive drift) to proximal balloon occlusion (2% flow), where steering decides the
+outcome.
+
+Physics modelled:
+
+- **Hemodynamics.** Poiseuille tree hydraulics. Branch flows come from integrated r⁻⁴
+  resistance, with a nonlinear pressure drop across the LAD stenosis. The velocity profile is
+  a blunted Womersley-style profile with no-slip at the wall. Coronary flow is
+  diastolic-dominant. Flow accelerates through the stenosis by continuity, and there is
+  radial inflow where the vessel tapers, so streamlines keep their normalised radius.
+- **Robot.** Overdamped Langevin dynamics with near-wall hindered mobility (Faxén parallel,
+  Brenner normal) and Stokes–Einstein Brownian noise. The integrator re-chooses every
+  sub-step from the local flow, so the deterministic drift never moves a robot more than
+  min(0.2 mm, R/4) in one sub-step, even while flow accelerates within a control period.
+  Wall contact is geometric: a robot within 1 nm of the wall counts as touching it, whether
+  or not it needed projecting back.
+- **Geometry.** The lumen is a union of variable-radius tubes, queried by signed distance, so
+  points near the carina are not misread as wall penetration. Wall contact is enforced by
+  projecting the robot back inside the lumen.
+
+## Task and observations
+
+`CardioNavEnv` (Gymnasium id `CardioNav-v0`):
+
+- **Episode.** A catheter releases the robot in the LMCA at a random point inside a disk of
+  0.5 R and at a random cardiac phase. Episodes end with `success`, `wrong_outlet`,
+  `exited_inlet` or `timeout` (30 s). Control runs at 50 Hz, i.e. imaging rate.
+- **Action.** A normalised force vector inside the unit ball.
+- **Observation (16-D, all from *sensed* state).** Position and goal offset in units of 5 cm,
+  vessel tangent, log₁₀(|v_flow| / v_self), radial offset / R, clearance / R, and the
+  cardiac phase as sin/cos.
+- **Distribution shifts** (`DistributionShiftConfig`). Viscosity, heart rate, pulsatility,
+  flow level, actuation strength, localisation noise, and flow-sensing noise.
+
+## Planners
+
+| Planner | Idea |
+|---|---|
+| `PassiveDriftPlanner` | zero actuation: the reference every controller must beat |
+| `GradientOnlyPlanner` | full thrust straight at the goal (flow-blind) |
+| `FlowAwarePotentialPlanner` | goal attraction + cross-flow cancellation + wall repulsion |
+| `GraphGuidedPlanner` | **streamline selection**: for each bifurcation on the shortest path, compute the dividing streamline from the flow split and servo laterally into the region that feeds the target child |
+| `CBFSafetyFilter(planner)` | robust control-barrier-function filter around any planner. Its margins are sized from the sensor noise spec (k·σ on position and on flow, using a k-σ bound on the true flow speed). They also budget the second-order drift of a force held for a whole control period. If noise leaves no certified safe set, the filter falls back to a floor and counts it in `uncertified`; the report lists those cells |
+| `RiskAwareGraphCBFPlanner` | `CBFSafetyFilter(GraphGuidedPlanner())` |
+
+## Results
+
+Full tables with 95% intervals: [`results/phase4_benchmark.md`](results/phase4_benchmark.md).
+Each cell is 5 targets × 20 evaluation seeds. The evaluation seeds are disjoint from the
+tuning seeds.
+
+One seed fixes the release point, cardiac phase and noise stream for all five targets, so
+episodes that share a seed are not independent (a passive tracer follows the same path
+whatever its target). The statistics therefore treat seeds as the sampling unit:
+
+- Success intervals are Wilson intervals at n_eff = number of seeds, a bound that holds for
+  any within-seed correlation.
+- Planner-versus-passive comparisons are paired by (seed, target), with a t-interval over
+  seeds.
+
+The main findings (balloon = 2% flow; "pp" = percentage points, paired against passive drift):
+
+1. **At rest flow, no controller beats passive drift.** Every paired difference is within
+   ±5 pp and its interval includes 0. The outcome is set by where the catheter releases the
+   robot. That is the physically correct result for sub-nN actuation against ~0.25 m/s blood.
+2. **Under balloon occlusion, streamline selection is the only strong controller.**
+   - It reaches 80% success [58, 92], +69 pp [+60, +78] over passive drift, with no timeouts.
+   - The best local planner manages 51%.
+   - Under the combined shift scenario it still reaches 70%, +57 pp [+47, +67].
+   - At 10% flow every controller is weak; streamline selection is best at +24 pp.
+3. **The CBF filter is a safety layer, not a steering strategy.**
+   - In every reduced-flow scenario it cuts wall contact to under 0.4% of steps for every
+     planner. For the flow-blind planner under balloon occlusion that is down from 74%.
+   - At rest flow it cannot: sub-nN force loses to full blood flow, so filtered planners
+     still touch the wall in 4–6% of steps (unfiltered ones in 4–16%).
+   - For that planner, avoiding contact also lifts success from 10% to 51%, because a robot
+     pinned to the wall sits in near-zero flow until timeout.
+   - For the flow-aware planner the gain is smaller (38% → 44%, overlapping intervals).
+   - At 10% flow the filter mostly turns wall-stuck timeouts into wrong-outlet outcomes.
+   - It changes nothing for streamline selection, which already keeps ~0.6 mm from the wall.
+   - Its margins grow with k·σ of the sensor noise. With large localisation noise they can
+     block narrow feeding regions (an earlier tuning run saw this; it is not re-measured
+     here). Every step where noise leaves no certified safe set is counted and listed in the
+     report; none occurred in this benchmark.
+
+## Quick start
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt pytest ruff
+.venv\Scripts\python.exe -m pytest -q                       # ~20-45 s
+.venv\Scripts\python.exe demo_phase4_baselines.py --quick   # ~2 min benchmark
+.venv\Scripts\python.exe demo_phase4_baselines.py           # full benchmark, ~18 min
+```
+
+```python
+import gymnasium as gym
+import cardio_env  # registers CardioNav-v0
+from cardio_env import DistributionShiftConfig
+
+env = gym.make("CardioNav-v0", target_tip="om1_tip")
+obs, info = env.reset(seed=0, options={"shift_cfg": DistributionShiftConfig(flow_scale=0.02)})
+```
+
+## Testing philosophy
+
+Expected values in `tests/` come from independent oracles, never from running the code:
+
+- hand arithmetic, such as the force and Faxén/Brenner values
+- closed forms, such as the parabolic dividing-streamline flux integral and the Wilson interval
+- synthetic geometries with exact answers: straight, tapered and Y-bifurcation tubes
+
+Planner claims are asserted with non-overlapping confidence intervals over many episodes,
+never on a single tuned seed. A mutation check injected 35 bugs into the physics, geometry,
+CBF, planner, environment and statistics code, and the suite caught all 35.
+
+## Known limitations
+
+- The vessel tree is procedural, not taken from patient imaging. The junction is a union of
+  capsules, so the parent vessel's distal cap forms a low-flow pocket at the outer wall of
+  each bifurcation, qualitatively like the recirculation zone there.
+- Flow is quasi-steady and lubrication-style: there are no secondary (Dean) flows at bends
+  and no flow separation.
+- Near-wall *advection* lag (Goldman–Cox–Brenner) is not modelled; only actuation and
+  diffusion are hindered.
+- Explicit Euler–Maruyama at the default 0.2 mm cap gets outlet identity right (it matches a
+  25 µm reference on every tested release). Transit times of tracers that drift into the
+  near-wall layer are step-size sensitive, though: one release takes 6.0 s here and 4.0 s
+  in the reference. Treat near-wall timing as indicative only.
+- No RL baseline yet (Phase 5). The environment passes `check_env` and supports
+  `gym.vector`.
+
+## Layout
+
+```
+cardio_env/      digital_env (geometry, hydraulics), physics, gym_env, planners, benchmark, viz
+tests/           pytest suite (oracle-based) + synthetic geometry fixtures
+exported_assets/ Blender-exported topology JSON + STL/OBJ meshes (Git LFS)
+results/         generated benchmark reports
+```
+
+`architectural_decision_and_simulation_framework.md` is the original design rationale. Where
+its numbers differ from this README (for example, nanobot Reynolds numbers), the
+implementation and this README are authoritative.

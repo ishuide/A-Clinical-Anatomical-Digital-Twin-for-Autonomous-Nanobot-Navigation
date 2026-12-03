@@ -4,9 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cardio-env"
-version = "0.4.0"
+version = "0.5.0"
 description = "Physics-informed cardiovascular digital twin and benchmarking platform for microrobot navigation"
-readme = "architectural_decision_and_simulation_framework.md"
+readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.0",
