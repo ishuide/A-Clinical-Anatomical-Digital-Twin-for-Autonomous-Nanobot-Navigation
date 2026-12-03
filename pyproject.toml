@@ -11,6 +11,7 @@ requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.0",
     "trimesh>=4.0",
+    "scipy>=1.11",  # trimesh mesh connectivity (body_count) needs scipy
     "rtree>=1.0",
     "networkx>=3.0",
     "pyvista>=0.44",
