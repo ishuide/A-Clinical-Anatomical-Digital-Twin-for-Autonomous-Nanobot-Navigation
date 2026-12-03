@@ -2,8 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, cardio-env-2]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
