@@ -240,3 +240,31 @@ def test_residual_gnn_ppo_checkpoint_loads_and_completes_episode(use_cbf: bool) 
     assert steps >= 1
     assert info["outcome"] in OUTCOMES
     assert np.all(np.isfinite(info["pos"]))
+
+
+@pytest.mark.parametrize("use_cbf", [False, True])
+def test_bc_gnn_ppo_checkpoint_loads_and_completes_episode(use_cbf: bool) -> None:
+    bc_ckpt = Path("checkpoints/ppo_bc_gnn_balloon.pt")
+    assert bc_ckpt.exists(), f"Missing trained BC+PPO GNN checkpoint: {bc_ckpt}"
+    env = CardioNavEnv(load_trimesh=False)
+    base = GNNPPOPlanner(bc_ckpt, name="BC+PPO (GNN)")
+    planner = CBFSafetyFilter(base) if use_cbf else base
+
+    shift_cfg = DistributionShiftConfig(flow_scale=0.02)
+    target = CardioNavEnv.DISTAL_TARGETS[0]
+    obs, info = env.reset(seed=1000, options={"target_tip": target, "shift_cfg": shift_cfg})
+    planner.reset(env, target)
+
+    terminated = truncated = False
+    steps = 0
+    while not (terminated or truncated):
+        action = planner.act(obs, info)
+        assert action.shape == (3,)
+        assert np.all(np.isfinite(action))
+        assert float(np.linalg.norm(action)) <= 1.0 + 1e-6
+        obs, _, terminated, truncated, info = env.step(action)
+        steps += 1
+
+    assert steps >= 1
+    assert info["outcome"] in OUTCOMES
+    assert np.all(np.isfinite(info["pos"]))

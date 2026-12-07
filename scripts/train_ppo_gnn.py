@@ -107,7 +107,7 @@ def train_gnn_ppo(
         functools.partial(_create_graph_tuning_env, worker_idx=i, flow_scale=flow_scale, base_seed=cfg.seed)
         for i in range(cfg.num_envs)
     ]
-    envs = gym.vector.AsyncVectorEnv(env_fns)
+    envs = gym.vector.AsyncVectorEnv(env_fns, context="spawn")
 
     model = build_gnn_actor_critic(cfg).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=cfg.learning_rate, eps=1e-5)

@@ -146,7 +146,7 @@ def train_dr_ppo(checkpoint_path: Path, total_timesteps: int = 409_600, seed: in
     hw_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "CPU"
 
     env_fns = [functools.partial(_create_dr_env, worker_idx=i, base_seed=cfg.seed) for i in range(cfg.num_envs)]
-    envs = gym.vector.AsyncVectorEnv(env_fns)
+    envs = gym.vector.AsyncVectorEnv(env_fns, context="spawn")
 
     model = build_mlp_actor_critic(cfg.obs_dim, cfg.act_dim, cfg.hidden_dim).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=cfg.learning_rate, eps=1e-5)
