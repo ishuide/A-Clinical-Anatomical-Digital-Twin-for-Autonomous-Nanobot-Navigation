@@ -29,6 +29,7 @@ from cardio_env.gym_env import CardioNavEnv, DistributionShiftConfig
 from cardio_env.planners import BasePlanner
 
 TUNING_SEEDS: tuple[int, ...] = tuple(range(0, 10))
+TRAIN_SEEDS: tuple[int, ...] = tuple(range(100, 1000))
 EVAL_SEEDS: tuple[int, ...] = tuple(range(1000, 1020))
 
 # Two-sided 97.5% Student-t quantiles for df <= 30 (table); Cornish-Fisher expansion above.

@@ -144,3 +144,69 @@ def test_gnn_ppo_checkpoint_loads_and_completes_episode(use_cbf: bool) -> None:
     assert steps >= 1
     assert info["outcome"] in OUTCOMES
     assert np.all(np.isfinite(info["pos"]))
+
+
+def test_seed_splits_pairwise_disjoint() -> None:
+    from cardio_env import EVAL_SEEDS, TRAIN_SEEDS, TUNING_SEEDS
+
+    s_train, s_tune, s_eval = set(TRAIN_SEEDS), set(TUNING_SEEDS), set(EVAL_SEEDS)
+    assert len(TRAIN_SEEDS) == 900 and len(TUNING_SEEDS) == 10 and len(EVAL_SEEDS) == 20
+    assert s_train.isdisjoint(s_tune)
+    assert s_train.isdisjoint(s_eval)
+    assert s_tune.isdisjoint(s_eval)
+
+
+def test_residual_wrapper_unit_ball_and_zero_residual_equivalence(tmp_path: Path) -> None:
+    from cardio_env.graph_rl import (
+        GNNPPOConfig,
+        ResidualGNNPlanner,
+        ResidualGraphEnvWrapper,
+        build_gnn_actor_critic,
+        save_gnn_ppo_checkpoint,
+    )
+    from cardio_env.planners import GraphGuidedPlanner
+
+    # 1. Zero-initialized residual actor matches GraphGuidedPlanner identically.
+    cfg = GNNPPOConfig()
+    model = build_gnn_actor_critic(cfg, actor_init_std=0.0)
+    ckpt = tmp_path / "zero_res.pt"
+    save_gnn_ppo_checkpoint(ckpt, model, cfg, metadata={"alpha": 0.5})
+
+    env1 = CardioNavEnv(load_trimesh=False)
+    env2 = CardioNavEnv(load_trimesh=False)
+    gg = GraphGuidedPlanner()
+    res = ResidualGNNPlanner(ckpt)
+    shift = DistributionShiftConfig(flow_scale=0.02)
+    tip = CardioNavEnv.DISTAL_TARGETS[0]
+    o1, i1 = env1.reset(seed=100, options={"target_tip": tip, "shift_cfg": shift})
+    o2, i2 = env2.reset(seed=100, options={"target_tip": tip, "shift_cfg": shift})
+    gg.reset(env1, tip)
+    res.reset(env2, tip)
+    for _ in range(10):
+        a1 = gg.act(o1, i1)
+        a2 = res.act(o2, i2)
+        np.testing.assert_allclose(a2, a1, atol=1e-6)
+        o1, _, _, _, i1 = env1.step(a1)
+        o2, _, _, _, i2 = env2.step(a2)
+
+    # 2. Large residual delta_u is still projected onto the unit ball by ResidualGraphEnvWrapper.
+    wrapped = ResidualGraphEnvWrapper(CardioNavEnv(load_trimesh=False), alpha=0.5)
+    wrapped.reset(seed=100, options={"target_tip": tip, "shift_cfg": shift})
+    _, _, _, _, info = wrapped.step(np.array([10.0, -10.0, 10.0], dtype=np.float32))
+    assert float(info["action_effort"]) <= 1.0 + 1e-6
+
+
+def test_collect_bc_rollouts_on_train_seeds() -> None:
+    from cardio_env import TRAIN_SEEDS
+    from cardio_env.graph_rl import collect_bc_rollouts
+
+    data = collect_bc_rollouts(seeds=TRAIN_SEEDS[:1], targets=("om1_tip",), max_episodes=1)
+    n = data["obs"].shape[0]
+    assert n >= 10
+    assert data["obs"].shape == (n, 16)
+    assert data["node_x"].shape == (n, 10, 6)
+    assert data["edge_index"].shape == (n, 2, 18)
+    assert data["edge_attr"].shape == (n, 18, 4)
+    assert data["robot_node_idx"].shape == (n, 1)
+    assert data["actions"].shape == (n, 3)
+    assert np.all(np.linalg.norm(data["actions"], axis=1) <= 1.0 + 1e-6)

@@ -17,11 +17,11 @@ import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
-from cardio_env.planners import BasePlanner
+from cardio_env.planners import BasePlanner, GraphGuidedPlanner
 from cardio_env.rl import project_unit_ball
 
 if TYPE_CHECKING:
-    from cardio_env.gym_env import CardioNavEnv, SensedState
+    from cardio_env.gym_env import CardioNavEnv, DistributionShiftConfig, SensedState
 
 
 class VascularGraphBuilder:
@@ -170,7 +170,7 @@ class GNNPPOConfig:
     seed: int = 2
 
 
-def build_gnn_actor_critic(cfg: GNNPPOConfig) -> Any:
+def build_gnn_actor_critic(cfg: GNNPPOConfig, actor_init_std: float = 0.01) -> Any:
     """Construct the PyTorch Geometric GATv2Conv + MLP actor-critic (main process only)."""
     import torch
     import torch.nn as nn
@@ -207,7 +207,7 @@ def build_gnn_actor_critic(cfg: GNNPPOConfig) -> Any:
                 nn.Tanh(),
                 _ortho_init(nn.Linear(cfg.mlp_hidden, cfg.mlp_hidden)),
                 nn.Tanh(),
-                _ortho_init(nn.Linear(cfg.mlp_hidden, cfg.act_dim), std=0.01),
+                _ortho_init(nn.Linear(cfg.mlp_hidden, cfg.act_dim), std=actor_init_std),
             )
             self.actor_logstd = nn.Parameter(torch.zeros(1, cfg.act_dim))
 
@@ -343,3 +343,204 @@ class GNNPPOPlanner(BasePlanner):
             t_rn = torch.as_tensor(g["robot_node_idx"], dtype=torch.long, device=self.device).unsqueeze(0)
             mean = self._model.act_deterministic(t_obs, t_nx, t_ei, t_ea, t_rn).squeeze(0).cpu().numpy()
         return project_unit_ball(mean).astype(np.float32)
+
+
+class ResidualGraphEnvWrapper(gym.Wrapper):
+    """
+    Residual action wrapper around CardioNavEnv + VascularGraphObsWrapper.
+
+    Executes `project_unit_ball(u_graph_guided + alpha * delta_u)` using only sensed
+    observations (`info["sensed"]`), and reuses the environment's already-computed sensed
+    state to avoid redundant geometry/hemodynamic queries.
+    """
+
+    def __init__(
+        self,
+        env: CardioNavEnv,
+        alpha: float = 0.5,
+        seeds: tuple[int, ...] | None = None,
+        targets: tuple[str, ...] | None = None,
+        flow_scale: float = 0.02,
+        randomize_shifts: bool = False,
+        worker_seed: int = 0,
+    ) -> None:
+        super().__init__(env)
+        self.alpha = float(alpha)
+        self.builder = VascularGraphBuilder(env)
+        self._base_planner = GraphGuidedPlanner()
+        self._seeds = seeds
+        self._targets = targets or env.DISTAL_TARGETS
+        self._flow_scale = float(flow_scale)
+        self._randomize_shifts = randomize_shifts
+        self._rng = np.random.default_rng(worker_seed)
+        self._last_obs: np.ndarray | None = None
+        self._last_info: dict[str, Any] = {}
+
+        n_nodes = self.builder.num_nodes
+        n_edges = self.builder.num_edges_bidir
+        self.observation_space = spaces.Dict(
+            {
+                "obs": env.observation_space,
+                "node_x": spaces.Box(low=-10.0, high=10.0, shape=(n_nodes, 6), dtype=np.float32),
+                "edge_index": spaces.Box(low=0, high=n_nodes - 1, shape=(2, n_edges), dtype=np.int64),
+                "edge_attr": spaces.Box(low=-10.0, high=10.0, shape=(n_edges, 4), dtype=np.float32),
+                "robot_node_idx": spaces.Box(low=0, high=n_nodes - 1, shape=(1,), dtype=np.int64),
+            }
+        )
+
+    def _sample_shift(self) -> DistributionShiftConfig:
+        from cardio_env.gym_env import DistributionShiftConfig
+
+        if not self._randomize_shifts or self._rng.random() < 0.5:
+            return DistributionShiftConfig(flow_scale=self._flow_scale)
+        r = self._rng
+        return DistributionShiftConfig(
+            flow_scale=float(r.uniform(0.015, 0.030)),
+            heart_rate_hz=float(r.uniform(1.0, 2.0)),
+            pulsatility=float(r.uniform(0.50, 0.95)),
+            viscosity_scale=float(r.uniform(0.90, 1.30)),
+            actuation_scale=float(r.uniform(0.65, 1.05)),
+            position_noise_std_m=float(r.uniform(0.0, 1.2e-4)),
+            flow_sense_noise_frac=float(r.uniform(0.0, 0.12)),
+        )
+
+    def reset(
+        self,
+        *,
+        seed: int | None = None,
+        options: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
+        chosen_seed = (
+            int(self._seeds[int(self._rng.integers(0, len(self._seeds)))])
+            if (seed is None and self._seeds is not None)
+            else seed
+        )
+        opts = dict(options or {})
+        if "target_tip" not in opts:
+            opts["target_tip"] = str(self._targets[int(self._rng.integers(0, len(self._targets)))])
+        if "shift_cfg" not in opts:
+            opts["shift_cfg"] = self._sample_shift()
+
+        obs, info = self.env.reset(seed=chosen_seed, options=opts)
+        target_tip = str(info["target_tip"])
+        self._base_planner.reset(self.env.unwrapped, target_tip)
+        self.builder.update_for_episode(self.env.unwrapped, target_tip)
+        self._last_obs = obs
+        self._last_info = info
+        return self.builder.build_dict(self.env.unwrapped, obs, info["sensed"]), info
+
+    def step(self, action: np.ndarray) -> tuple[dict[str, np.ndarray], float, bool, bool, dict[str, Any]]:
+        assert self._last_obs is not None
+        u_base = self._base_planner.act(self._last_obs, self._last_info)
+        delta_u = np.asarray(action, dtype=np.float64).reshape(3)
+        u_exec = project_unit_ball(u_base + self.alpha * delta_u).astype(np.float32)
+        obs, reward, terminated, truncated, info = self.env.step(u_exec)
+        self._last_obs = obs
+        self._last_info = info
+        return self.builder.build_dict(self.env.unwrapped, obs, info["sensed"]), reward, terminated, truncated, info
+
+
+class ResidualGNNPlanner(BasePlanner):
+    """BasePlanner wrapper around a residual GNN-PPO policy + GraphGuidedPlanner."""
+
+    def __init__(
+        self,
+        checkpoint_path: str | Path,
+        name: str = "Residual GNN+PPO",
+        device: str = "cpu",
+        alpha: float | None = None,
+    ) -> None:
+        self.checkpoint_path = Path(checkpoint_path)
+        self.name = name
+        self.device = device
+        self._model, self.cfg, self.metadata = load_gnn_ppo_checkpoint(self.checkpoint_path, device=device)
+        self._alpha = float(alpha if alpha is not None else self.metadata.get("alpha", 0.5))
+        self._base = GraphGuidedPlanner()
+        self._builder: VascularGraphBuilder | None = None
+        self._env: CardioNavEnv | None = None
+
+    def reset(self, env: CardioNavEnv, target_tip: str) -> None:
+        self._env = env
+        self._base.reset(env, target_tip)
+        self._builder = VascularGraphBuilder(env)
+        self._builder.update_for_episode(env, target_tip)
+
+    def act(self, obs: np.ndarray, info: dict[str, Any]) -> np.ndarray:
+        import torch
+
+        assert self._builder is not None and self._env is not None, "Call reset() before act()."
+        u_base = self._base.act(obs, info)
+        g = self._builder.build_dict(self._env, obs, info["sensed"])
+        with torch.no_grad():
+            t_obs = torch.as_tensor(g["obs"], dtype=torch.float32, device=self.device).unsqueeze(0)
+            t_nx = torch.as_tensor(g["node_x"], dtype=torch.float32, device=self.device).unsqueeze(0)
+            t_ei = torch.as_tensor(g["edge_index"], dtype=torch.long, device=self.device).unsqueeze(0)
+            t_ea = torch.as_tensor(g["edge_attr"], dtype=torch.float32, device=self.device).unsqueeze(0)
+            t_rn = torch.as_tensor(g["robot_node_idx"], dtype=torch.long, device=self.device).unsqueeze(0)
+            delta_u = self._model.act_deterministic(t_obs, t_nx, t_ei, t_ea, t_rn).squeeze(0).cpu().numpy()
+        return project_unit_ball(u_base + self._alpha * delta_u).astype(np.float32)
+
+
+def collect_bc_rollouts(
+    seeds: tuple[int, ...],
+    targets: tuple[str, ...] | None = None,
+    flow_scale: float = 0.02,
+    max_episodes: int | None = None,
+    randomize_shifts: bool = False,
+    rng_seed: int = 0,
+) -> dict[str, np.ndarray]:
+    """
+    Collect behavior-cloning (BC) demonstrations from GraphGuidedPlanner using sensed states only.
+
+    Returns a dictionary of stacked NumPy arrays: obs, node_x, edge_index, edge_attr,
+    robot_node_idx, actions.
+    """
+    from cardio_env.gym_env import CardioNavEnv, DistributionShiftConfig
+
+    env = CardioNavEnv(load_trimesh=False)
+    wrapped = VascularGraphObsWrapper(env)
+    planner = GraphGuidedPlanner()
+    target_list = targets or CardioNavEnv.DISTAL_TARGETS
+    rng = np.random.default_rng(rng_seed)
+
+    obs_l, nx_l, ei_l, ea_l, rn_l, act_l = [], [], [], [], [], []
+    pairs = [(s, t) for s in seeds for t in target_list]
+    if max_episodes is not None and max_episodes < len(pairs):
+        idx = rng.choice(len(pairs), size=max_episodes, replace=False)
+        pairs = [pairs[int(i)] for i in idx]
+
+    for seed, tip in pairs:
+        if randomize_shifts and rng.random() >= 0.5:
+            shift = DistributionShiftConfig(
+                flow_scale=float(rng.uniform(0.015, 0.030)),
+                heart_rate_hz=float(rng.uniform(1.0, 2.0)),
+                pulsatility=float(rng.uniform(0.50, 0.95)),
+                viscosity_scale=float(rng.uniform(0.90, 1.30)),
+                actuation_scale=float(rng.uniform(0.65, 1.05)),
+                position_noise_std_m=float(rng.uniform(0.0, 1.2e-4)),
+                flow_sense_noise_frac=float(rng.uniform(0.0, 0.12)),
+            )
+        else:
+            shift = DistributionShiftConfig(flow_scale=flow_scale)
+
+        g_obs, info = wrapped.reset(seed=seed, options={"target_tip": tip, "shift_cfg": shift})
+        planner.reset(env, tip)
+        term = trunc = False
+        while not (term or trunc):
+            act = planner.act(g_obs["obs"], info)
+            obs_l.append(g_obs["obs"])
+            nx_l.append(g_obs["node_x"])
+            ei_l.append(g_obs["edge_index"])
+            ea_l.append(g_obs["edge_attr"])
+            rn_l.append(g_obs["robot_node_idx"])
+            act_l.append(act)
+            g_obs, _, term, trunc, info = wrapped.step(act)
+
+    return {
+        "obs": np.asarray(obs_l, dtype=np.float32),
+        "node_x": np.asarray(nx_l, dtype=np.float32),
+        "edge_index": np.asarray(ei_l, dtype=np.int64),
+        "edge_attr": np.asarray(ea_l, dtype=np.float32),
+        "robot_node_idx": np.asarray(rn_l, dtype=np.int64),
+        "actions": np.asarray(act_l, dtype=np.float32),
+    }
