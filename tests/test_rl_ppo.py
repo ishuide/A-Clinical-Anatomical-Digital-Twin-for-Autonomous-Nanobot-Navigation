@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from cardio_env.graph_rl import GNNPPOPlanner, VascularGraphObsWrapper
 from cardio_env.gym_env import OUTCOMES, CardioNavEnv, DistributionShiftConfig
 from cardio_env.planners import CBFSafetyFilter
 from cardio_env.rl import PPOPlanner, project_unit_ball
@@ -81,6 +82,61 @@ def test_dr_cbf_ppo_checkpoint_loads_and_completes_shifted_episode() -> None:
     steps = 0
     while not (terminated or truncated):
         action = planner.act(obs, info)
+        assert float(np.linalg.norm(action)) <= 1.0 + 1e-6
+        obs, _, terminated, truncated, info = env.step(action)
+        steps += 1
+
+    assert steps >= 1
+    assert info["outcome"] in OUTCOMES
+    assert np.all(np.isfinite(info["pos"]))
+
+
+def test_vascular_graph_obs_wrapper_oracle_and_non_breaking() -> None:
+    base = CardioNavEnv(load_trimesh=False)
+    assert base.observation_space.shape == (CardioNavEnv.OBS_DIM,)
+
+    wrapped = VascularGraphObsWrapper(base)
+    target = "lad_dist_tip"
+    g_obs, _ = wrapped.reset(seed=1000, options={"target_tip": target})
+
+    assert g_obs["obs"].shape == (16,)
+    assert g_obs["node_x"].shape == (10, 6)
+    assert g_obs["edge_index"].shape == (2, 18)
+    assert g_obs["edge_attr"].shape == (18, 4)
+    assert g_obs["robot_node_idx"].shape == (1,)
+
+    # Exactly one node is marked as the target tip, and root -> target_tip path has >= 2 nodes.
+    assert float(g_obs["node_x"][:, 5].sum()) == pytest.approx(1.0)
+    assert float(g_obs["node_x"][:, 4].sum()) >= 2.0
+
+    # Flow splits out of every non-terminal node sum to 1.0 on forward edges (dir_flag == +1).
+    fwd_mask = g_obs["edge_attr"][:, 3] > 0.0
+    src_fwd = g_obs["edge_index"][0, fwd_mask]
+    splits_fwd = g_obs["edge_attr"][fwd_mask, 1]
+    for u in np.unique(src_fwd):
+        assert float(splits_fwd[src_fwd == u].sum()) == pytest.approx(1.0, rel=1e-6)
+
+
+@pytest.mark.parametrize("use_cbf", [False, True])
+def test_gnn_ppo_checkpoint_loads_and_completes_episode(use_cbf: bool) -> None:
+    gnn_ckpt = Path("checkpoints/ppo_gnn_balloon.pt")
+    assert gnn_ckpt.exists(), f"Missing trained GNN-PPO checkpoint: {gnn_ckpt}"
+    env = CardioNavEnv(load_trimesh=False)
+    base = GNNPPOPlanner(gnn_ckpt)
+    planner = CBFSafetyFilter(base) if use_cbf else base
+
+    shift_cfg = DistributionShiftConfig(flow_scale=0.02)
+    target = CardioNavEnv.DISTAL_TARGETS[0]
+    obs, info = env.reset(seed=1000, options={"target_tip": target, "shift_cfg": shift_cfg})
+    planner.reset(env, target)
+
+    terminated = False
+    truncated = False
+    steps = 0
+    while not (terminated or truncated):
+        action = planner.act(obs, info)
+        assert action.shape == (3,)
+        assert np.all(np.isfinite(action))
         assert float(np.linalg.norm(action)) <= 1.0 + 1e-6
         obs, _, terminated, truncated, info = env.step(action)
         steps += 1
