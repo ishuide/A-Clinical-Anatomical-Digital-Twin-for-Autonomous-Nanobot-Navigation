@@ -105,8 +105,8 @@ The main findings (balloon = 2% flow; "pp" = percentage points, paired against p
    - Its margins grow with k·σ of the sensor noise. Across a measured sweep on `EVAL_SEEDS`
      under 2% balloon flow (`results/cbf_tradeoff_sweep.md`), `Risk-Aware Graph + CBF` matches
      `Graph-Guided` (`80.0% [58.4, 91.9]`) with `0` uncertified steps for `σ_pos ≤ 100 µm`
-     (`k ∈ {1, 2, 3}`), and at `σ_pos = 250 µm` (`76.0%` baseline) drops to `71.0% [49.1, 86.1]`
-     (`−5.0 pp [−9.2, −0.8]`) with `1,569` uncertified steps at `k = 3` as `3σ_pos = 750 µm`
+     (`k ∈ {1, 2, 3}`), and at `σ_pos = 250 µm` (`76.0%` baseline) drops to `72.0% [50.1, 86.8]`
+     (`−4.0 pp [−7.8, −0.2]`) with `1,531` uncertified steps at `k = 3` as `3σ_pos = 750 µm`
      exceeds the safe margin in narrow distal vessels. Every step where noise leaves no
      certified safe set is counted and listed in the report; none occurred in the main
      4-scenario benchmark.

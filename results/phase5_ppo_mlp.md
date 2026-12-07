@@ -28,19 +28,19 @@
 ```text
 Scenario                   Planner                              Success % [95% CI]     Safe % [95% CI]        Wrong  T/O  Time s Contact % MinClr um
 ----------------------------------------------------------------------------------------------------------------------------------------------------
-Balloon (2%)               Passive Drift                         11.0 [ 3.2, 31.3]     8.0 [ 1.9, 27.6]      44   45   14.67      8.60     227.3
-Balloon (2%)               Graph-Guided (Streamline Selection)   80.0 [58.4, 91.9]    63.0 [41.4, 80.4]      20    0   10.52      0.03     631.1
-Balloon (2%)               PPO (MLP)                             22.0 [ 9.3, 43.7]    22.0 [ 9.3, 43.7]      59   19   13.42      5.66     280.3
-Balloon (2%)               PPO (MLP) + CBF                       22.0 [ 9.3, 43.7]    22.0 [ 9.3, 43.7]      78    0   13.42      0.00     290.2
+Balloon (2%)               Passive Drift                         12.0 [ 3.7, 32.5]     9.0 [ 2.4, 28.9]      48   40   15.90      9.33     228.3
+Balloon (2%)               Graph-Guided (Streamline Selection)   80.0 [58.4, 91.9]    59.0 [37.8, 77.3]      20    0   10.51      0.04     624.5
+Balloon (2%)               PPO (MLP)                             21.0 [ 8.7, 42.7]    20.0 [ 8.1, 41.6]      60   19   13.61      5.50     276.2
+Balloon (2%)               PPO (MLP) + CBF                       21.0 [ 8.7, 42.7]    20.0 [ 8.1, 41.6]      79    0   13.61      0.00     286.0
 ```
 
 ### Paired Difference vs. Passive Drift (Student-t 95% CI, n_eff = 20 seeds)
-- **Graph-Guided (Streamline Selection)** vs Passive Drift: `Delta success = +69.0 pp [+59.7, +78.3]`
-- **PPO (MLP)** vs Passive Drift: `Delta success = +11.0 pp [+4.6, +17.4]`
-- **PPO (MLP) + CBF** vs Passive Drift: `Delta success = +11.0 pp [+4.6, +17.4]`
+- **Graph-Guided (Streamline Selection)** vs Passive Drift: `Delta success = +68.0 pp [+58.2, +77.8]`
+- **PPO (MLP)** vs Passive Drift: `Delta success = +9.0 pp [+1.9, +16.1]`
+- **PPO (MLP) + CBF** vs Passive Drift: `Delta success = +9.0 pp [+1.9, +16.1]`
 
 ### Outcome Breakdown
-- **Passive Drift**: success=11, wrong_outlet=44, exited_inlet=0, timeout=45, contact_frac=8.60%, cbf_uncertified=0
-- **Graph-Guided (Streamline Selection)**: success=80, wrong_outlet=20, exited_inlet=0, timeout=0, contact_frac=0.03%, cbf_uncertified=0
-- **PPO (MLP)**: success=22, wrong_outlet=59, exited_inlet=0, timeout=19, contact_frac=5.66%, cbf_uncertified=0
-- **PPO (MLP) + CBF**: success=22, wrong_outlet=78, exited_inlet=0, timeout=0, contact_frac=0.00%, cbf_uncertified=0
+- **Passive Drift**: success=12, wrong_outlet=48, exited_inlet=0, timeout=40, contact_frac=9.33%, cbf_uncertified=0
+- **Graph-Guided (Streamline Selection)**: success=80, wrong_outlet=20, exited_inlet=0, timeout=0, contact_frac=0.04%, cbf_uncertified=0
+- **PPO (MLP)**: success=21, wrong_outlet=60, exited_inlet=0, timeout=19, contact_frac=5.50%, cbf_uncertified=0
+- **PPO (MLP) + CBF**: success=21, wrong_outlet=79, exited_inlet=0, timeout=0, contact_frac=0.00%, cbf_uncertified=0
