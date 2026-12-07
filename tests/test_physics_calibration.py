@@ -354,21 +354,26 @@ def test_taper_flow_uses_local_cross_section_not_neighbour_cap(tmp_path) -> None
 
 
 def test_advance_uses_current_flow_after_hydraulic_change(straight_tube_dir) -> None:
-    # A state made at rest flow, then balloon inflation (2%). Straight tube, Brownian off, zero
-    # force: the robot keeps its radius, so the period's displacement is exactly v_new * dt.
+    # A state made at rest flow, then balloon inflation (2%). Straight tube (R = 1 mm), Brownian
+    # off, zero force: the robot keeps its radius (rho = 0.3), so the axial velocity and
+    # displacement must match the independent blunted-Poiseuille oracle u_mean*(n+2)/n*(1-rho^n).
     env = DigitalVascularEnv(straight_tube_dir, load_trimesh=False)
     hemo = HemodynamicField(env, STEADY)
     sim = MicrorobotSimulator(env, hemo, MicrorobotConfig(enable_brownian=False))
     pos = np.array([0.005, 3e-4, 0.0])
     state = sim.create_state(pos)
-    env.set_hydraulics(inlet_mean_speed=0.02 * env.inlet_mean_speed)
-    v_new = hemo.evaluate(pos, 0.0)[0]
+    u_rest = env.inlet_mean_speed
+    env.set_hydraulics(inlet_mean_speed=0.02 * u_rest)
+    n = STEADY.profile_exponent
+    rho = 0.3
+    v_oracle = np.array([0.02 * u_rest * ((n + 2.0) / n) * (1.0 - rho**n), 0.0, 0.0])
+    np.testing.assert_allclose(hemo.evaluate(pos, 0.0)[0], v_oracle, rtol=1e-12)
     nxt, _, v0, _ = sim.advance(state, np.zeros(3), dt=0.01)
-    np.testing.assert_allclose(v0, v_new, rtol=1e-12)
-    assert nxt.pos[0] - pos[0] == pytest.approx(v_new[0] * 0.01, rel=1e-9)
+    np.testing.assert_allclose(v0, v_oracle, rtol=1e-12)
+    assert nxt.pos[0] - pos[0] == pytest.approx(v_oracle[0] * 0.01, rel=1e-9)
     # the public single step refreshes too
     s1, _, v1, _ = sim.step(state, np.zeros(3), 1e-4)
-    np.testing.assert_allclose(v1, v_new, rtol=1e-12)
+    np.testing.assert_allclose(v1, v_oracle, rtol=1e-12)
 
 
 @pytest.mark.parametrize("kwargs", [{"inlet_mean_speed": float("nan")}, {"inlet_mean_speed": float("inf")},
