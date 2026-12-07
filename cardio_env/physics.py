@@ -435,6 +435,12 @@ class MicrorobotSimulator:
                 noise = math.sqrt(m_par) * (xi - xi_n) + math.sqrt(m_perp) * xi_n
 
         pos_cand = state.pos + (v_flow + v_act) * dt + noise
+        if state.wall_clearance_m < 100.0e-6 and dt > 0.0:
+            # Heun predictor-corrector on the flow drift near the wall where radial
+            # velocity gradients and vessel curvature are steepest.
+            pos_pred, geom_pred, _ = self._enforce_wall_constraint(state.pos + (v_flow + v_act) * dt)
+            v_flow_pred, _, _ = self.hemo.evaluate(pos_pred, state.t + dt, geom=geom_pred)
+            pos_cand = state.pos + (0.5 * (v_flow + v_flow_pred) + v_act) * dt + noise
         pos_next, geom_next, projected = self._enforce_wall_constraint(pos_cand)
 
         t_next = state.t + dt
@@ -508,6 +514,8 @@ class MicrorobotSimulator:
         while t_rem > 0.0:
             assert cur.last_geom is not None and cur.last_v_flow is not None
             disp_cap = min(max_disp_m, 0.25 * cur.last_geom.local_radius)
+            if cur.wall_clearance_m < 100.0e-6:
+                disp_cap = min(disp_cap, 5.0e-5)
             drift = 1.5 * float(np.linalg.norm(cur.last_v_flow)) + v_self
             h = t_rem if drift <= 0.0 else min(t_rem, disp_cap / drift)
             if t_rem - h <= 1e-9 * dt:

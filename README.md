@@ -151,10 +151,10 @@ CBF, planner, environment and statistics code, and the suite caught all 35.
   and no flow separation.
 - Near-wall *advection* lag (Goldman–Cox–Brenner) is not modelled; only actuation and
   diffusion are hindered.
-- Explicit Euler–Maruyama at the default 0.2 mm cap gets outlet identity right (it matches a
-  25 µm reference on every tested release). Transit times of tracers that drift into the
-  near-wall layer are step-size sensitive, though: one release takes 6.0 s here and 4.0 s
-  in the reference. Treat near-wall timing as indicative only.
+- Near-wall integration uses a Heun predictor-corrector drift step and an adaptive `50 µm`
+  sub-step cap whenever wall clearance `< 100 µm` (vs. `0.2 mm` in the bulk lumen). Across
+  nine near-wall releases (`15–45 µm` clearance), default integration matches a `25 µm`
+  reference on every outlet and within `0.4%–13.3%` on transit time (median `2.1%`).
 - No RL baseline yet (Phase 5). The environment passes `check_env` and supports
   `gym.vector`.
 

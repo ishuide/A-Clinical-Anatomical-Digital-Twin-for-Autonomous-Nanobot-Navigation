@@ -392,3 +392,33 @@ def test_dividing_offset_symmetric_split(n: float) -> None:
     assert dividing_offset(0.5, n) == pytest.approx(0.0, abs=1e-12)
     for f in (0.1, 0.3):
         assert dividing_offset(f, n) == pytest.approx(-dividing_offset(1.0 - f, n), abs=1e-12)
+
+
+def test_near_wall_heun_and_adaptive_cap_converge_to_25um_reference(twin: DigitalVascularEnv) -> None:
+    # Releases within 50 um of the wall in the LMCA must match the 25 um step-cap reference
+    # on outlet identity and within 15% on transit time (reduced from ~50% Euler sensitivity).
+    hemo = HemodynamicField(twin, HemodynamicConfig())
+    sim = MicrorobotSimulator(twin, hemo, MicrorobotConfig(enable_brownian=False))
+    seg = twin.segments[twin.inlet_segment_id()]
+    tan = seg.tangents[4]
+    e1 = np.cross(tan, [1.0, 0.0, 0.0])
+    e1 /= np.linalg.norm(e1)
+    e2 = np.cross(tan, e1)
+
+    def _run(rho: float, ang: float, max_disp: float) -> tuple[str, float]:
+        pos = seg.centerline[4] + rho * seg.local_radii[4] * (math.cos(ang) * e1 + math.sin(ang) * e2)
+        s = sim.create_state(pos, t=0.0)
+        for _ in range(1500):
+            s, _, _, _ = sim.advance(s, np.zeros(3), 0.02, max_disp_m=max_disp, max_substeps=2000)
+            out = twin.terminal_outlet_of(s.segment_id)
+            if out is not None and s.last_geom.s_arc >= twin.segments[s.segment_id].length - 1.5e-3:
+                return out, s.t
+        return "timeout", s.t
+
+    for clr_um in (15.0, 30.0, 45.0):
+        rho = 1.0 - (clr_um * 1e-6) / seg.local_radii[4]
+        for ang in (0.0, 1.5, 3.0):
+            o_def, t_def = _run(rho, ang, 2.0e-4)
+            o_ref, t_ref = _run(rho, ang, 2.5e-5)
+            assert o_def == o_ref
+            assert abs(t_def - t_ref) / max(t_ref, 1e-9) <= 0.15
