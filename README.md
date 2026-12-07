@@ -102,10 +102,14 @@ The main findings (balloon = 2% flow; "pp" = percentage points, paired against p
    - For the flow-aware planner the gain is smaller (38% → 44%, overlapping intervals).
    - At 10% flow the filter mostly turns wall-stuck timeouts into wrong-outlet outcomes.
    - It changes nothing for streamline selection, which already keeps ~0.6 mm from the wall.
-   - Its margins grow with k·σ of the sensor noise. With large localisation noise they can
-     block narrow feeding regions (an earlier tuning run saw this; it is not re-measured
-     here). Every step where noise leaves no certified safe set is counted and listed in the
-     report; none occurred in this benchmark.
+   - Its margins grow with k·σ of the sensor noise. Across a measured sweep on `EVAL_SEEDS`
+     under 2% balloon flow (`results/cbf_tradeoff_sweep.md`), `Risk-Aware Graph + CBF` matches
+     `Graph-Guided` (`80.0% [58.4, 91.9]`) with `0` uncertified steps for `σ_pos ≤ 100 µm`
+     (`k ∈ {1, 2, 3}`), and at `σ_pos = 250 µm` (`76.0%` baseline) drops to `71.0% [49.1, 86.1]`
+     (`−5.0 pp [−9.2, −0.8]`) with `1,569` uncertified steps at `k = 3` as `3σ_pos = 750 µm`
+     exceeds the safe margin in narrow distal vessels. Every step where noise leaves no
+     certified safe set is counted and listed in the report; none occurred in the main
+     4-scenario benchmark.
 
 ## Quick start
 
