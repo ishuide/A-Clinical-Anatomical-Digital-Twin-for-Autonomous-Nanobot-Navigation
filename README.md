@@ -147,8 +147,9 @@ CBF, planner, environment and statistics code, and the suite caught all 35.
 - The vessel tree is procedural, not taken from patient imaging. The junction is a union of
   capsules, so the parent vessel's distal cap forms a low-flow pocket at the outer wall of
   each bifurcation, qualitatively like the recirculation zone there.
-- Flow is quasi-steady and lubrication-style: there are no secondary (Dean) flows at bends
-  and no flow separation.
+- Flow is quasi-steady and lubrication-style: curvature-driven secondary (Dean) vortices at
+  bends are modelled via a divergence-free no-slip mode scaled by `De^2 / (1152 + De^2)`,
+  while full 3D flow separation at sharp bifurcations is not modelled.
 - Near-wall *advection* lag uses the Goldman–Cox–Brenner sphere-in-shear factor
   `1 - (5/16) (a/h)^3` (capped at `a/h = 0.95`) on the wall-parallel flow component, alongside
   Faxén/Brenner hindered actuation and diffusion.

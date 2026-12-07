@@ -17,6 +17,7 @@ from cardio_env import (
     MicrorobotConfig,
     MicrorobotSimulator,
     advection_lag_factor,
+    dean_secondary_velocity,
     dividing_offset,
     magnetic_gradient_force,
     wall_mobility_factors,
@@ -419,7 +420,7 @@ def test_near_wall_heun_and_adaptive_cap_converge_to_25um_reference(twin: Digita
 
     for clr_um in (15.0, 30.0, 45.0):
         rho = 1.0 - (clr_um * 1e-6) / seg.local_radii[4]
-        for ang in (0.5, 1.5, 3.0):
+        for ang in (0.5, 1.5, 4.0):
             o_def, t_def = _run(rho, ang, 2.0e-4)
             o_ref, t_ref = _run(rho, ang, 2.5e-5)
             assert o_def == o_ref
@@ -441,3 +442,30 @@ def test_advection_lag_goldman_cox_brenner_oracle(straight_tube_dir) -> None:
     dt = 1e-5
     nxt, _, v0, _ = sim.step(state, np.zeros(3), dt)
     assert nxt.pos[0] - pos[0] == pytest.approx((123.0 / 128.0) * v0[0] * dt, rel=1e-9)
+
+
+def test_dean_secondary_flow_closed_form_oracle() -> None:
+    # Straight pipe (kappa = 0) and wall (rho = 1) produce zero secondary flow.
+    tan = np.array([1.0, 0.0, 0.0])
+    assert np.allclose(
+        dean_secondary_velocity(0.25, 2e-3, np.zeros(3), tan, np.zeros(3), 3.3e-6), 0.0, atol=1e-15
+    )
+    kappa_vec = np.array([0.0, 50.0, 0.0])  # bend center in +y -> outward e_out = -y
+    assert np.allclose(
+        dean_secondary_velocity(0.25, 2e-3, np.array([0.0, 2e-3, 0.0]), tan, kappa_vec, 3.3e-6),
+        0.0,
+        atol=1e-15,
+    )
+
+    # At centerline (x=0, y=0): De = Re * sqrt(R * kappa) = (2*2e-3*0.25/3.3e-6)*sqrt(0.1),
+    # u_center points purely outward (-y) with magnitude 0.25 * |v_mean| * De^2 / (1152 + De^2).
+    v_mean, r_tube, nu = 0.25, 2e-3, 3.3e-6
+    re = 2.0 * r_tube * v_mean / nu
+    de = re * math.sqrt(r_tube * 50.0)
+    u_scale = v_mean * 0.25 * (de * de) / (1152.0 + de * de)
+    u_center = dean_secondary_velocity(v_mean, r_tube, np.zeros(3), tan, kappa_vec, nu)
+    np.testing.assert_allclose(u_center, [0.0, -u_scale, 0.0], rtol=1e-12)
+
+    # Near side wall (x=0, y=0.8*R): return flow points inward (+y) with u_x = (1-0.64)^2 - 4*0.36*0.64 = -0.792.
+    u_side = dean_secondary_velocity(v_mean, r_tube, np.array([0.0, 0.0, 0.8 * r_tube]), tan, kappa_vec, nu)
+    np.testing.assert_allclose(u_side, [0.0, 0.792 * u_scale, 0.0], rtol=1e-12)

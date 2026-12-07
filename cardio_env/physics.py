@@ -94,6 +94,53 @@ def advection_lag_factor(radius_m: float, gap_center_to_wall_m: float) -> float:
     return float(1.0 - (5.0 / 16.0) * lam**3)
 
 
+def dean_secondary_velocity(
+    v_mean: float,
+    local_radius: float,
+    radial_vector: np.ndarray,
+    tangent: np.ndarray,
+    curvature_vector: np.ndarray,
+    kinematic_viscosity: float,
+) -> np.ndarray:
+    """
+    Leading-order Dean (1927) secondary cross-sectional vortex velocity at a vessel bend.
+
+    Uses the incompressible, no-slip streamfunction psi = (1 - rho^2)^2 * rho * sin(theta)
+    where theta = 0 points outward from the bend center (-curvature_vector). Magnitude scales
+    with Dean number De = Re * sqrt(R * kappa) as 0.25 * |v_mean| * De^2 / (1152 + De^2).
+    """
+    kappa = float(np.linalg.norm(curvature_vector))
+    if kappa <= 1e-12 or local_radius <= 1e-12 or abs(v_mean) <= 1e-15:
+        return np.zeros(3, dtype=np.float64)
+
+    rho_vec = np.asarray(radial_vector, dtype=np.float64) / local_radius
+    rho_sq = float(np.dot(rho_vec, rho_vec))
+    if rho_sq >= 1.0:
+        return np.zeros(3, dtype=np.float64)
+
+    # Outward bend direction e_out = -kappa_vec / kappa projected orthogonal to tangent
+    e_out = -np.asarray(curvature_vector, dtype=np.float64) / kappa
+    e_out = e_out - float(np.dot(e_out, tangent)) * tangent
+    e_out_norm = float(np.linalg.norm(e_out))
+    if e_out_norm <= 1e-12:
+        return np.zeros(3, dtype=np.float64)
+    e_out /= e_out_norm
+    e_perp = np.cross(tangent, e_out)
+
+    re = (2.0 * local_radius * abs(v_mean)) / max(kinematic_viscosity, 1e-12)
+    de = re * math.sqrt(local_radius * kappa)
+    u_scale = abs(v_mean) * 0.25 * (de * de) / (1152.0 + de * de)
+
+    # Cartesian evaluation of the polar streamfunction derivative:
+    # u_x = (1 - rho^2)^2 - 4*(1 - rho^2)*(y^2), u_y = 4*(1 - rho^2)*(x*y)
+    x = float(np.dot(rho_vec, e_out))
+    y = float(np.dot(rho_vec, e_perp))
+    one_m_r2 = 1.0 - rho_sq
+    u_x = one_m_r2 * one_m_r2 - 4.0 * one_m_r2 * (y * y)
+    u_y = 4.0 * one_m_r2 * (x * y)
+    return u_scale * (u_x * e_out + u_y * e_perp)
+
+
 @dataclass
 class HemodynamicConfig:
     """Configuration for time-dependent coronary hemodynamics."""
@@ -182,6 +229,14 @@ class HemodynamicField:
             dr_ds = self.env.radius_gradient(q_geom)
             r_hat = q_geom.radial_vector / q_geom.radial_distance
             v_flow = v_flow + (rho * dr_ds * v_mag) * r_hat
+
+        if seg.vertex_tangents is not None and len(seg.vertex_tangents) > q_geom.sub_idx + 1:
+            ds_sub = max(float(seg.sub_lengths[q_geom.sub_idx]), 1e-12)
+            kappa_vec = (seg.vertex_tangents[q_geom.sub_idx + 1] - seg.vertex_tangents[q_geom.sub_idx]) / ds_sub
+            nu = self.env.blood_viscosity / self.cfg.blood_density
+            v_flow = v_flow + dean_secondary_velocity(
+                v_mean, q_geom.local_radius, q_geom.radial_vector, q_geom.tangent, kappa_vec, nu
+            )
 
         pulse_pa = (
             0.5
