@@ -149,8 +149,9 @@ CBF, planner, environment and statistics code, and the suite caught all 35.
   each bifurcation, qualitatively like the recirculation zone there.
 - Flow is quasi-steady and lubrication-style: there are no secondary (Dean) flows at bends
   and no flow separation.
-- Near-wall *advection* lag (Goldman–Cox–Brenner) is not modelled; only actuation and
-  diffusion are hindered.
+- Near-wall *advection* lag uses the Goldman–Cox–Brenner sphere-in-shear factor
+  `1 - (5/16) (a/h)^3` (capped at `a/h = 0.95`) on the wall-parallel flow component, alongside
+  Faxén/Brenner hindered actuation and diffusion.
 - Near-wall integration uses a Heun predictor-corrector drift step and an adaptive `50 µm`
   sub-step cap whenever wall clearance `< 100 µm` (vs. `0.2 mm` in the bulk lumen). Across
   nine near-wall releases (`15–45 µm` clearance), default integration matches a `25 µm`

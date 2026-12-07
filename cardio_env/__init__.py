@@ -27,6 +27,7 @@ from cardio_env.physics import (
     MicrorobotSimulator,
     MicrorobotState,
     SimulationTrace,
+    advection_lag_factor,
     magnetic_gradient_force,
     wall_mobility_factors,
 )
@@ -68,6 +69,7 @@ __all__ = [
     "MicrorobotSimulator",
     "MicrorobotState",
     "SimulationTrace",
+    "advection_lag_factor",
     "magnetic_gradient_force",
     "wall_mobility_factors",
     "BasePlanner",

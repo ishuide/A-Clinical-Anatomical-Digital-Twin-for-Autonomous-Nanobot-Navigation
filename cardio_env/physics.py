@@ -79,6 +79,21 @@ def wall_mobility_factors(radius_m: float, gap_center_to_wall_m: float) -> tuple
     return float(m_par), float(m_perp)
 
 
+def advection_lag_factor(radius_m: float, gap_center_to_wall_m: float) -> float:
+    """
+    Goldman-Cox-Brenner (1967) sphere-in-shear near-wall advection lag factor u_sphere / u_fluid
+    for a freely-suspended torque-free sphere of radius `a` at center-to-wall distance `h`,
+    with lambda = min(a / h, 0.95):
+        g_adv(lambda) = 1 - (5/16) * lambda^3
+    Equals 1 far from the wall and decreases monotonically toward contact.
+    """
+    if gap_center_to_wall_m <= 0.0:
+        lam = _WALL_LAMBDA_MAX
+    else:
+        lam = min(radius_m / gap_center_to_wall_m, _WALL_LAMBDA_MAX)
+    return float(1.0 - (5.0 / 16.0) * lam**3)
+
+
 @dataclass
 class HemodynamicConfig:
     """Configuration for time-dependent coronary hemodynamics."""
@@ -434,13 +449,23 @@ class MicrorobotSimulator:
                 xi_n = float(np.dot(xi, normal)) * normal
                 noise = math.sqrt(m_par) * (xi - xi_n) + math.sqrt(m_perp) * xi_n
 
-        pos_cand = state.pos + (v_flow + v_act) * dt + noise
+        def _advect_vel(vf: np.ndarray, geom_q: GeometryQuery, n_vec: np.ndarray | None) -> np.ndarray:
+            if not self.cfg.enable_wall_hindrance or n_vec is None:
+                return vf
+            lag = advection_lag_factor(self.cfg.radius_m, geom_q.wall_clearance)
+            vf_n = float(np.dot(vf, n_vec)) * n_vec
+            return lag * (vf - vf_n) + vf_n
+
+        v_adv = _advect_vel(v_flow, geom_cur, normal)
+        pos_cand = state.pos + (v_adv + v_act) * dt + noise
         if state.wall_clearance_m < 100.0e-6 and dt > 0.0:
             # Heun predictor-corrector on the flow drift near the wall where radial
             # velocity gradients and vessel curvature are steepest.
-            pos_pred, geom_pred, _ = self._enforce_wall_constraint(state.pos + (v_flow + v_act) * dt)
+            pos_pred, geom_pred, _ = self._enforce_wall_constraint(state.pos + (v_adv + v_act) * dt)
             v_flow_pred, _, _ = self.hemo.evaluate(pos_pred, state.t + dt, geom=geom_pred)
-            pos_cand = state.pos + (0.5 * (v_flow + v_flow_pred) + v_act) * dt + noise
+            n_pred, _, _ = self._mobility_split(geom_pred)
+            v_adv_pred = _advect_vel(v_flow_pred, geom_pred, n_pred)
+            pos_cand = state.pos + (0.5 * (v_adv + v_adv_pred) + v_act) * dt + noise
         pos_next, geom_next, projected = self._enforce_wall_constraint(pos_cand)
 
         t_next = state.t + dt

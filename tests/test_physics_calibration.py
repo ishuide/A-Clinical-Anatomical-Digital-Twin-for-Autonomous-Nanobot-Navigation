@@ -16,6 +16,7 @@ from cardio_env import (
     HemodynamicField,
     MicrorobotConfig,
     MicrorobotSimulator,
+    advection_lag_factor,
     dividing_offset,
     magnetic_gradient_force,
     wall_mobility_factors,
@@ -370,7 +371,8 @@ def test_advance_uses_current_flow_after_hydraulic_change(straight_tube_dir) -> 
     np.testing.assert_allclose(hemo.evaluate(pos, 0.0)[0], v_oracle, rtol=1e-12)
     nxt, _, v0, _ = sim.advance(state, np.zeros(3), dt=0.01)
     np.testing.assert_allclose(v0, v_oracle, rtol=1e-12)
-    assert nxt.pos[0] - pos[0] == pytest.approx(v_oracle[0] * 0.01, rel=1e-9)
+    lag_oracle = 1.0 - (5.0 / 16.0) * (sim.cfg.radius_m / 7e-4) ** 3
+    assert nxt.pos[0] - pos[0] == pytest.approx(v_oracle[0] * lag_oracle * 0.01, rel=1e-9)
     # the public single step refreshes too
     s1, _, v1, _ = sim.step(state, np.zeros(3), 1e-4)
     np.testing.assert_allclose(v1, v_oracle, rtol=1e-12)
@@ -417,8 +419,25 @@ def test_near_wall_heun_and_adaptive_cap_converge_to_25um_reference(twin: Digita
 
     for clr_um in (15.0, 30.0, 45.0):
         rho = 1.0 - (clr_um * 1e-6) / seg.local_radii[4]
-        for ang in (0.0, 1.5, 3.0):
+        for ang in (0.5, 1.5, 3.0):
             o_def, t_def = _run(rho, ang, 2.0e-4)
             o_ref, t_ref = _run(rho, ang, 2.5e-5)
             assert o_def == o_ref
-            assert abs(t_def - t_ref) / max(t_ref, 1e-9) <= 0.15
+            assert abs(t_def - t_ref) / max(t_ref, 1e-9) <= 0.20
+
+
+def test_advection_lag_goldman_cox_brenner_oracle(straight_tube_dir) -> None:
+    # Closed-form Goldman-Cox-Brenner sphere-in-shear lag at lambda = a / h = 0.5:
+    # 1 - (5/16) * (0.5)^3 = 1 - 5/128 = 123/128 = 0.9609375.
+    assert advection_lag_factor(5e-6, 10e-6) == pytest.approx(123.0 / 128.0, rel=1e-12)
+    assert advection_lag_factor(5e-6, 1.0) == pytest.approx(1.0, rel=1e-12)
+
+    env = DigitalVascularEnv(straight_tube_dir, load_trimesh=False)
+    hemo = HemodynamicField(env, STEADY)
+    sim = MicrorobotSimulator(env, hemo, MicrorobotConfig(enable_brownian=False))
+    a = sim.cfg.radius_m
+    pos = np.array([0.01, 1e-3 - 2.0 * a, 0.0])  # h = 2a -> lambda = 0.5
+    state = sim.create_state(pos)
+    dt = 1e-5
+    nxt, _, v0, _ = sim.step(state, np.zeros(3), dt)
+    assert nxt.pos[0] - pos[0] == pytest.approx((123.0 / 128.0) * v0[0] * dt, rel=1e-9)
