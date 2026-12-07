@@ -55,3 +55,36 @@ def test_mlp_ppo_checkpoint_loads_and_completes_episode(use_cbf: bool) -> None:
     assert steps >= 1
     assert info["outcome"] in OUTCOMES
     assert np.all(np.isfinite(info["pos"]))
+
+
+def test_dr_cbf_ppo_checkpoint_loads_and_completes_shifted_episode() -> None:
+    dr_ckpt = Path("checkpoints/ppo_dr_cbf_balloon.pt")
+    assert dr_ckpt.exists(), f"Missing trained DR+CBF checkpoint: {dr_ckpt}"
+    env = CardioNavEnv(load_trimesh=False)
+    planner = CBFSafetyFilter(PPOPlanner(dr_ckpt, name="PPO (DR+CBF)"))
+
+    shift_cfg = DistributionShiftConfig(
+        flow_scale=0.02,
+        heart_rate_hz=1.8,
+        pulsatility=0.90,
+        viscosity_scale=1.20,
+        actuation_scale=0.70,
+        position_noise_std_m=1.0e-4,
+        flow_sense_noise_frac=0.10,
+    )
+    target = CardioNavEnv.DISTAL_TARGETS[1]
+    obs, info = env.reset(seed=1001, options={"target_tip": target, "shift_cfg": shift_cfg})
+    planner.reset(env, target)
+
+    terminated = False
+    truncated = False
+    steps = 0
+    while not (terminated or truncated):
+        action = planner.act(obs, info)
+        assert float(np.linalg.norm(action)) <= 1.0 + 1e-6
+        obs, _, terminated, truncated, info = env.step(action)
+        steps += 1
+
+    assert steps >= 1
+    assert info["outcome"] in OUTCOMES
+    assert np.all(np.isfinite(info["pos"]))
