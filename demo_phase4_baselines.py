@@ -201,13 +201,49 @@ def write_markdown_report(
     out_path.write_text("\n".join(lines), encoding="utf-8")
 
 
+def select_comparison_episodes(
+    raw_results: list[EpisodeResult],
+    scenario_name: str = "Balloon occlusion (2%)",
+    planner_name: str = "Risk-Aware Graph + CBF",
+    seeds: tuple[int, ...] = EVAL_SEEDS,
+) -> tuple[tuple[int, str, list[EpisodeResult]] | None, tuple[int, str, list[EpisodeResult]] | None]:
+    """
+    Deterministically select (first success, first failure) for `planner_name` in `seeds` order.
+
+    Returns ((succ_seed, succ_target, succ_episodes), (fail_seed, fail_target, fail_episodes)).
+    """
+    seed_rank = {s: idx for idx, s in enumerate(seeds)}
+    candidates = [
+        r for r in raw_results
+        if r.scenario_name == scenario_name and r.planner_name == planner_name and r.seed in seed_rank
+    ]
+    candidates.sort(key=lambda r: (seed_rank[r.seed], r.target_tip))
+
+    first_succ = next((r for r in candidates if r.success), None)
+    first_fail = next((r for r in candidates if not r.success), None)
+
+    def _gather(pick: EpisodeResult | None) -> tuple[int, str, list[EpisodeResult]] | None:
+        if pick is None:
+            return None
+        eps = [
+            r for r in raw_results
+            if r.scenario_name == scenario_name and r.target_tip == pick.target_tip and r.seed == pick.seed
+        ]
+        return (pick.seed, pick.target_tip, eps)
+
+    return _gather(first_succ), _gather(first_fail)
+
+
 def render_3d_planner_comparison(
     env: CardioNavEnv,
     episodes: list[EpisodeResult],
     out_path: Path,
+    title_tag: str = "Comparison",
     show_interactive: bool = False,
 ) -> None:
     """Render 3D trajectories of every planner for one (scenario, target, seed) episode."""
+    target_tip = episodes[0].target_tip
+    seed = episodes[0].seed
     plotter = pv.Plotter(off_screen=not show_interactive, window_size=(1400, 1000))
     plotter.set_background("#0b1120", top="#1a2438")
     plotter.enable_anti_aliasing("msaa")
@@ -225,11 +261,11 @@ def render_3d_planner_comparison(
         plotter.add_mesh(pv.lines_from_points(ep.positions), color=col, line_width=4.0, label=ep.planner_name)
         plotter.add_points(ep.positions[-1:], color=col, point_size=12, render_points_as_spheres=True)
 
-    goal_pos = env.digital_env.graph.nodes["om1_tip"]["pos"]
+    goal_pos = env.digital_env.graph.nodes[target_tip]["pos"]
     plotter.add_points(goal_pos[None, :], color="#fde047", point_size=15, render_points_as_spheres=True)
     plotter.add_point_labels(
         goal_pos[None, :],
-        ["Target: OM1_tip"],
+        [f"Target: {target_tip}"],
         font_size=12,
         text_color="#fef08a",
         shape_color="#0f172a",
@@ -239,7 +275,7 @@ def render_3d_planner_comparison(
 
     plotter.add_legend(loc="lower left", bcolor="#0f172a", border=True, size=(0.33, 0.18))
     plotter.add_text(
-        f"Cardio-Env 2.0 Phase 4: Planner Comparison (Target: OM1_tip)\n{episodes[0].scenario_name}",
+        f"Cardio-Env 2.0 Phase 4: {title_tag} (Target: {target_tip}, Seed: {seed})\n{episodes[0].scenario_name}",
         position="upper_left",
         font_size=11,
         color="white",
@@ -276,13 +312,19 @@ def main() -> None:
     bench_png = assets_dir / ("phase4_baselines_benchmark_quick.png" if args.quick else "phase4_baselines_benchmark.png")
     save_benchmark_chart(summaries, bench_png)
 
-    demo_eps = [
-        r for r in raw_results
-        if r.scenario_name == "Balloon occlusion (2%)" and r.target_tip == "om1_tip" and r.seed == seeds[0]
-    ]
-    comp_png = assets_dir / "phase4_3d_comparison.png"
-    render_3d_planner_comparison(env, demo_eps, comp_png, show_interactive=args.show)
-    print(f"\n[Report] {report}\n[Visual] {bench_png}\n[Visual] {comp_png}  ({elapsed / 60:.1f} min)")
+    succ_pick, fail_pick = select_comparison_episodes(raw_results, seeds=seeds)
+    suffix = "_quick" if args.quick else ""
+    rendered: list[Path] = []
+    if succ_pick is not None:
+        succ_png = assets_dir / f"phase4_3d_comparison_success{suffix}.png"
+        render_3d_planner_comparison(env, succ_pick[2], succ_png, title_tag="Success", show_interactive=args.show)
+        rendered.append(succ_png)
+    if fail_pick is not None:
+        fail_png = assets_dir / f"phase4_3d_comparison_failure{suffix}.png"
+        render_3d_planner_comparison(env, fail_pick[2], fail_png, title_tag="Failure", show_interactive=args.show)
+        rendered.append(fail_png)
+    vis_msg = " ".join(f"[Visual] {p}" for p in rendered)
+    print(f"\n[Report] {report}\n[Visual] {bench_png}\n{vis_msg}  ({elapsed / 60:.1f} min)")
 
 
 if __name__ == "__main__":

@@ -539,3 +539,42 @@ def test_contact_steps_never_exceed_steps(straight_tube_dir) -> None:
     _, _, _, _, info = env.step((r / np.linalg.norm(r)).astype(np.float32))
     assert info["contact_steps"] == 1 and info["step"] == 1
     assert info["contact_events"] >= 1  # the wall release still disqualifies safe success
+
+
+def test_select_comparison_episodes_deterministic() -> None:
+    from cardio_env.benchmark import EpisodeResult
+    from demo_phase4_baselines import select_comparison_episodes
+
+    def _ep(seed: int, target: str, planner: str, success: bool) -> EpisodeResult:
+        return EpisodeResult(
+            planner_name=planner,
+            scenario_name="Balloon occlusion (2%)",
+            target_tip=target,
+            seed=seed,
+            outcome="success" if success else "wrong_outlet",
+            success=success,
+            safe_success=success,
+            steps=10,
+            time_s=1.0,
+            path_length_m=0.01,
+            geodesic_length_m=0.01,
+            path_ratio=1.0,
+            contact_events=0,
+            contact_fraction=0.0,
+            min_clearance_um=100.0,
+            mean_effort=0.5,
+            planner_us_per_step=10.0,
+            positions=np.zeros((2, 3)),
+        )
+
+    seeds = (1002, 1000, 1001)
+    raw = [
+        _ep(1002, "om1_tip", "Risk-Aware Graph + CBF", False),
+        _ep(1002, "om1_tip", "Passive Drift", False),
+        _ep(1000, "d1_tip", "Risk-Aware Graph + CBF", True),
+        _ep(1000, "d1_tip", "Passive Drift", False),
+        _ep(1001, "d2_tip", "Risk-Aware Graph + CBF", True),
+    ]
+    succ, fail = select_comparison_episodes(raw, seeds=seeds)
+    assert succ is not None and succ[0] == 1000 and succ[1] == "d1_tip" and len(succ[2]) == 2
+    assert fail is not None and fail[0] == 1002 and fail[1] == "om1_tip" and len(fail[2]) == 2
