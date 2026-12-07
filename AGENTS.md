@@ -11,7 +11,7 @@
 - **Lint (matches CI):** `.venv\Scripts\ruff.exe check .`
 - **Test suite (matches CI):** `.venv\Scripts\pytest.exe -q`
 - **Quick benchmark (safe; does not overwrite `results/phase4_benchmark.md`):** `.venv\Scripts\python.exe demo_phase4_baselines.py --quick`
-- **Full benchmark (20 eval seeds; 18.3 min measured in `results/phase4_benchmark.md`; regenerates report):** `.venv\Scripts\python.exe demo_phase4_baselines.py`
+- **Full benchmark (20 eval seeds; 13.1 min measured in `results/phase4_benchmark.md`; regenerates report):** `.venv\Scripts\python.exe demo_phase4_baselines.py`
 - **Regenerate Blender anatomy/meshes:** `D:\Blender\blender.exe --background --python smoke_blender_export.py`
 
 ## Physics calibration and realistic numbers
@@ -23,3 +23,6 @@
 - Assert expectations in `tests/` using independent mathematical oracles (hand arithmetic, closed-form integrals, or exact synthetic fixtures in `tests/conftest.py`), never copied implementation outputs.
 - Do not hand-edit `results/phase4_benchmark.md`, `exported_assets/coronary_topology.json`, or binary meshes; regenerate them from `demo_phase4_baselines.py` or `smoke_blender_export.py`. Regenerated `*.png` and `*.vtp` files in `exported_assets/` are gitignored.
 - Run `.venv\Scripts\ruff.exe check .` and `.venv\Scripts\pytest.exe -q` locally before finishing changes (GitHub Actions in `.github/workflows/ci.yml` enforces both on `main` and `cardio-env-2`).
+
+## Current task list
+- Prioritised next steps live in `NEXT_STEPS.md`. Work through them in order, skip any task marked USER DECISION, and use one commit per task.

@@ -114,7 +114,7 @@ python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt pytest ruff
 .venv\Scripts\python.exe -m pytest -q                       # ~20-45 s
 .venv\Scripts\python.exe demo_phase4_baselines.py --quick   # ~2 min benchmark
-.venv\Scripts\python.exe demo_phase4_baselines.py           # full benchmark, ~18 min
+.venv\Scripts\python.exe demo_phase4_baselines.py           # full benchmark, 13.1 min measured
 ```
 
 ```python
