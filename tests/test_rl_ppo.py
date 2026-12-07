@@ -210,3 +210,33 @@ def test_collect_bc_rollouts_on_train_seeds() -> None:
     assert data["robot_node_idx"].shape == (n, 1)
     assert data["actions"].shape == (n, 3)
     assert np.all(np.linalg.norm(data["actions"], axis=1) <= 1.0 + 1e-6)
+
+
+@pytest.mark.parametrize("use_cbf", [False, True])
+def test_residual_gnn_ppo_checkpoint_loads_and_completes_episode(use_cbf: bool) -> None:
+    from cardio_env.graph_rl import ResidualGNNPlanner
+
+    res_ckpt = Path("checkpoints/ppo_residual_gnn_balloon.pt")
+    assert res_ckpt.exists(), f"Missing trained Residual GNN-PPO checkpoint: {res_ckpt}"
+    env = CardioNavEnv(load_trimesh=False)
+    base = ResidualGNNPlanner(res_ckpt)
+    planner = CBFSafetyFilter(base) if use_cbf else base
+
+    shift_cfg = DistributionShiftConfig(flow_scale=0.02)
+    target = CardioNavEnv.DISTAL_TARGETS[0]
+    obs, info = env.reset(seed=1000, options={"target_tip": target, "shift_cfg": shift_cfg})
+    planner.reset(env, target)
+
+    terminated = truncated = False
+    steps = 0
+    while not (terminated or truncated):
+        action = planner.act(obs, info)
+        assert action.shape == (3,)
+        assert np.all(np.isfinite(action))
+        assert float(np.linalg.norm(action)) <= 1.0 + 1e-6
+        obs, _, terminated, truncated, info = env.step(action)
+        steps += 1
+
+    assert steps >= 1
+    assert info["outcome"] in OUTCOMES
+    assert np.all(np.isfinite(info["pos"]))
