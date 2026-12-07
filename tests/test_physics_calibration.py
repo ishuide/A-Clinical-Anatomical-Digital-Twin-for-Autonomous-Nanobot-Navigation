@@ -469,3 +469,23 @@ def test_dean_secondary_flow_closed_form_oracle() -> None:
     # Near side wall (x=0, y=0.8*R): return flow points inward (+y) with u_x = (1-0.64)^2 - 4*0.36*0.64 = -0.792.
     u_side = dean_secondary_velocity(v_mean, r_tube, np.array([0.0, 0.0, 0.8 * r_tube]), tan, kappa_vec, nu)
     np.testing.assert_allclose(u_side, [0.0, 0.792 * u_scale, 0.0], rtol=1e-12)
+
+
+def test_precomputed_dean_frame_matches_direct_formula(twin: DigitalVascularEnv) -> None:
+    from cardio_env.physics import _dean_velocity_from_frame
+
+    seg = twin.segments["LAD_prox"]
+    assert seg.dean_kappa is not None and seg.dean_e_out is not None and seg.dean_e_perp is not None
+    assert seg.vertex_tangents is not None
+    # Pick the curved sub-segment with largest curvature
+    idx = int(np.argmax(seg.dean_kappa))
+    k = float(seg.dean_kappa[idx])
+    assert k > 1e-3
+    ds = max(float(seg.sub_lengths[idx]), 1e-12)
+    kappa_vec = (seg.vertex_tangents[idx + 1] - seg.vertex_tangents[idx]) / ds
+    r_vec = 0.4 * seg.local_radii[idx] * seg.dean_e_out[idx] + 0.3 * seg.local_radii[idx] * seg.dean_e_perp[idx]
+    u_pre = _dean_velocity_from_frame(
+        0.25, seg.local_radii[idx], r_vec, seg.tangents[idx], k, seg.dean_e_out[idx], 3.3e-6
+    )
+    u_dir = dean_secondary_velocity(0.25, seg.local_radii[idx], r_vec, seg.tangents[idx], kappa_vec, 3.3e-6)
+    np.testing.assert_allclose(u_pre, u_dir, rtol=1e-12, atol=1e-15)

@@ -42,6 +42,9 @@ class VascularSegment:
     p_end_pa: float = 0.0         # Pa at node v
     cum_resistance_frac: np.ndarray | None = None  # (N,) cumulative normalized hydraulic resistance [0, 1]
     vertex_tangents: np.ndarray | None = None      # (N, 3) smoothed unit tangents per vertex
+    dean_kappa: np.ndarray | None = None           # (M,) precomputed centerline curvature (1/m)
+    dean_e_out: np.ndarray | None = None           # (M, 3) precomputed outward bend unit vector
+    dean_e_perp: np.ndarray | None = None          # (M, 3) precomputed tangent x dean_e_out unit vector
 
 
 @dataclass(frozen=True)
@@ -132,6 +135,29 @@ class DigitalVascularEnv:
             v_tan[1:-1] = blended / np.maximum(norms, 1e-12)
         return v_tan
 
+    @staticmethod
+    def _precompute_dean_frames(
+        tangents: np.ndarray, v_tangents: np.ndarray, sub_lengths: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Precompute per-subsegment curvature magnitude and unit bend-outward direction."""
+        n_sub = len(sub_lengths)
+        kappa_arr = np.zeros(n_sub, dtype=np.float64)
+        e_out_arr = np.zeros((n_sub, 3), dtype=np.float64)
+        e_perp_arr = np.zeros((n_sub, 3), dtype=np.float64)
+        ds = np.maximum(sub_lengths, 1e-12)
+        kappa_vecs = (v_tangents[1:] - v_tangents[:-1]) / ds[:, None]
+        kappas = np.linalg.norm(kappa_vecs, axis=1)
+        for i in range(n_sub):
+            k = float(kappas[i])
+            if k <= 1e-12:
+                continue
+            k_out = -kappa_vecs[i] / k
+            tan = tangents[i]
+            kappa_arr[i] = k
+            e_out_arr[i] = k_out
+            e_perp_arr[i] = np.cross(tan, k_out)
+        return kappa_arr, e_out_arr, e_perp_arr
+
     def set_blood_viscosity(self, blood_viscosity: float) -> None:
         """Update blood viscosity (Pa*s) and re-solve tree hydraulics without reloading meshes."""
         self.set_hydraulics(blood_viscosity=blood_viscosity)
@@ -196,6 +222,9 @@ class DigitalVascularEnv:
             arc_s = np.concatenate([[0.0], np.cumsum(sub_lengths)])
             total_len = float(arc_s[-1])
             r_hyd, cum_r_frac = self._compute_segment_resistance_profile(radii, sub_lengths)
+            dean_kappa, dean_e_out, dean_e_perp = self._precompute_dean_frames(
+                tangents, v_tangents, sub_lengths
+            )
 
             seg = VascularSegment(
                 edge_id=edge["id"],
@@ -211,6 +240,9 @@ class DigitalVascularEnv:
                 hydraulic_resistance=r_hyd,
                 cum_resistance_frac=cum_r_frac,
                 vertex_tangents=v_tangents,
+                dean_kappa=dean_kappa,
+                dean_e_out=dean_e_out,
+                dean_e_perp=dean_e_perp,
             )
             self._raw_segments[edge["id"]] = seg
             self.graph.add_edge(
@@ -249,6 +281,9 @@ class DigitalVascularEnv:
                 hydraulic_resistance=r_hyd,
                 cum_resistance_frac=cum_r_frac,
                 vertex_tangents=seg.vertex_tangents,
+                dean_kappa=seg.dean_kappa,
+                dean_e_out=seg.dean_e_out,
+                dean_e_perp=seg.dean_e_perp,
             )
             d["resistance"] = r_hyd
             d["conductance"] = 1.0 / r_hyd
@@ -312,6 +347,9 @@ class DigitalVascularEnv:
                     p_end_pa=p_v,
                     cum_resistance_frac=base.cum_resistance_frac,
                     vertex_tangents=base.vertex_tangents,
+                    dean_kappa=base.dean_kappa,
+                    dean_e_out=base.dean_e_out,
+                    dean_e_perp=base.dean_e_perp,
                 )
                 self.graph.edges[u, v]["flow_rate"] = q_branch
                 self.graph.edges[u, v]["delta_p_pa"] = p_u - p_v

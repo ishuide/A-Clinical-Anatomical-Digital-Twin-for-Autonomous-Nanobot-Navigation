@@ -94,6 +94,66 @@ def advection_lag_factor(radius_m: float, gap_center_to_wall_m: float) -> float:
     return float(1.0 - (5.0 / 16.0) * lam**3)
 
 
+def _dean_velocity_from_frame(
+    v_mean: float,
+    local_radius: float,
+    radial_vector: np.ndarray,
+    tangent: np.ndarray,
+    kappa: float,
+    k_out: np.ndarray,
+    kinematic_viscosity: float,
+) -> np.ndarray:
+    """Fast scalar-arithmetic Dean secondary velocity from precomputed (kappa, -kappa_vec/kappa)."""
+    if kappa <= 1e-12 or local_radius <= 1e-12 or abs(v_mean) <= 1e-15:
+        return np.zeros(3, dtype=np.float64)
+
+    inv_r = 1.0 / local_radius
+    rx = float(radial_vector[0]) * inv_r
+    ry = float(radial_vector[1]) * inv_r
+    rz = float(radial_vector[2]) * inv_r
+    rho_sq = rx * rx + ry * ry + rz * rz
+    if rho_sq >= 1.0:
+        return np.zeros(3, dtype=np.float64)
+
+    tx, ty, tz = float(tangent[0]), float(tangent[1]), float(tangent[2])
+    ox, oy, oz = float(k_out[0]), float(k_out[1]), float(k_out[2])
+    dot_ot = ox * tx + oy * ty + oz * tz
+    ox -= dot_ot * tx
+    oy -= dot_ot * ty
+    oz -= dot_ot * tz
+    o_norm = math.sqrt(ox * ox + oy * oy + oz * oz)
+    if o_norm <= 1e-12:
+        return np.zeros(3, dtype=np.float64)
+    inv_on = 1.0 / o_norm
+    ox *= inv_on
+    oy *= inv_on
+    oz *= inv_on
+
+    epx = ty * oz - tz * oy
+    epy = tz * ox - tx * oz
+    epz = tx * oy - ty * ox
+
+    abs_v = abs(v_mean)
+    re = (2.0 * local_radius * abs_v) / max(kinematic_viscosity, 1e-12)
+    de = re * math.sqrt(local_radius * kappa)
+    de2 = de * de
+    u_scale = abs_v * 0.25 * de2 / (1152.0 + de2)
+
+    x = rx * ox + ry * oy + rz * oz
+    y = rx * epx + ry * epy + rz * epz
+    one_m_r2 = 1.0 - rho_sq
+    u_x = one_m_r2 * one_m_r2 - 4.0 * one_m_r2 * (y * y)
+    u_y = 4.0 * one_m_r2 * (x * y)
+    return np.array(
+        [
+            u_scale * (u_x * ox + u_y * epx),
+            u_scale * (u_x * oy + u_y * epy),
+            u_scale * (u_x * oz + u_y * epz),
+        ],
+        dtype=np.float64,
+    )
+
+
 def dean_secondary_velocity(
     v_mean: float,
     local_radius: float,
@@ -109,36 +169,57 @@ def dean_secondary_velocity(
     where theta = 0 points outward from the bend center (-curvature_vector). Magnitude scales
     with Dean number De = Re * sqrt(R * kappa) as 0.25 * |v_mean| * De^2 / (1152 + De^2).
     """
-    kappa = float(np.linalg.norm(curvature_vector))
+    kx, ky, kz = float(curvature_vector[0]), float(curvature_vector[1]), float(curvature_vector[2])
+    kappa = math.sqrt(kx * kx + ky * ky + kz * kz)
     if kappa <= 1e-12 or local_radius <= 1e-12 or abs(v_mean) <= 1e-15:
         return np.zeros(3, dtype=np.float64)
 
-    rho_vec = np.asarray(radial_vector, dtype=np.float64) / local_radius
-    rho_sq = float(np.dot(rho_vec, rho_vec))
+    tx, ty, tz = float(tangent[0]), float(tangent[1]), float(tangent[2])
+    inv_k = 1.0 / kappa
+    ox, oy, oz = -kx * inv_k, -ky * inv_k, -kz * inv_k
+    dot_ot = ox * tx + oy * ty + oz * tz
+    ox -= dot_ot * tx
+    oy -= dot_ot * ty
+    oz -= dot_ot * tz
+    o_norm = math.sqrt(ox * ox + oy * oy + oz * oz)
+    if o_norm <= 1e-12:
+        return np.zeros(3, dtype=np.float64)
+    inv_on = 1.0 / o_norm
+    ox *= inv_on
+    oy *= inv_on
+    oz *= inv_on
+
+    epx = ty * oz - tz * oy
+    epy = tz * ox - tx * oz
+    epz = tx * oy - ty * ox
+
+    inv_r = 1.0 / local_radius
+    rx = float(radial_vector[0]) * inv_r
+    ry = float(radial_vector[1]) * inv_r
+    rz = float(radial_vector[2]) * inv_r
+    rho_sq = rx * rx + ry * ry + rz * rz
     if rho_sq >= 1.0:
         return np.zeros(3, dtype=np.float64)
 
-    # Outward bend direction e_out = -kappa_vec / kappa projected orthogonal to tangent
-    e_out = -np.asarray(curvature_vector, dtype=np.float64) / kappa
-    e_out = e_out - float(np.dot(e_out, tangent)) * tangent
-    e_out_norm = float(np.linalg.norm(e_out))
-    if e_out_norm <= 1e-12:
-        return np.zeros(3, dtype=np.float64)
-    e_out /= e_out_norm
-    e_perp = np.cross(tangent, e_out)
-
-    re = (2.0 * local_radius * abs(v_mean)) / max(kinematic_viscosity, 1e-12)
+    abs_v = abs(v_mean)
+    re = (2.0 * local_radius * abs_v) / max(kinematic_viscosity, 1e-12)
     de = re * math.sqrt(local_radius * kappa)
-    u_scale = abs(v_mean) * 0.25 * (de * de) / (1152.0 + de * de)
+    de2 = de * de
+    u_scale = abs_v * 0.25 * de2 / (1152.0 + de2)
 
-    # Cartesian evaluation of the polar streamfunction derivative:
-    # u_x = (1 - rho^2)^2 - 4*(1 - rho^2)*(y^2), u_y = 4*(1 - rho^2)*(x*y)
-    x = float(np.dot(rho_vec, e_out))
-    y = float(np.dot(rho_vec, e_perp))
+    x = rx * ox + ry * oy + rz * oz
+    y = rx * epx + ry * epy + rz * epz
     one_m_r2 = 1.0 - rho_sq
     u_x = one_m_r2 * one_m_r2 - 4.0 * one_m_r2 * (y * y)
     u_y = 4.0 * one_m_r2 * (x * y)
-    return u_scale * (u_x * e_out + u_y * e_perp)
+    return np.array(
+        [
+            u_scale * (u_x * ox + u_y * epx),
+            u_scale * (u_x * oy + u_y * epy),
+            u_scale * (u_x * oz + u_y * epz),
+        ],
+        dtype=np.float64,
+    )
 
 
 @dataclass
@@ -230,7 +311,20 @@ class HemodynamicField:
             r_hat = q_geom.radial_vector / q_geom.radial_distance
             v_flow = v_flow + (rho * dr_ds * v_mag) * r_hat
 
-        if seg.vertex_tangents is not None and len(seg.vertex_tangents) > q_geom.sub_idx + 1:
+        if seg.dean_kappa is not None and seg.dean_e_out is not None:
+            k = float(seg.dean_kappa[q_geom.sub_idx])
+            if k > 1e-12:
+                nu = self.env.blood_viscosity / self.cfg.blood_density
+                v_flow = v_flow + _dean_velocity_from_frame(
+                    v_mean,
+                    q_geom.local_radius,
+                    q_geom.radial_vector,
+                    q_geom.tangent,
+                    k,
+                    seg.dean_e_out[q_geom.sub_idx],
+                    nu,
+                )
+        elif seg.vertex_tangents is not None and len(seg.vertex_tangents) > q_geom.sub_idx + 1:
             ds_sub = max(float(seg.sub_lengths[q_geom.sub_idx]), 1e-12)
             kappa_vec = (seg.vertex_tangents[q_geom.sub_idx + 1] - seg.vertex_tangents[q_geom.sub_idx]) / ds_sub
             nu = self.env.blood_viscosity / self.cfg.blood_density
