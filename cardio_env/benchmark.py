@@ -289,13 +289,13 @@ def evaluate_planners(
     env: CardioNavEnv,
     planners: Iterable[BasePlanner],
     scenarios: dict[str, DistributionShiftConfig],
-    targets: Iterable[str] = CardioNavEnv.DISTAL_TARGETS,
+    targets: Iterable[str] | None = None,
     seeds: Iterable[int] = EVAL_SEEDS,
 ) -> tuple[list[AggregateMetrics], list[EpisodeResult]]:
     """Run every planner on every scenario x target x seed; returns (summaries, raw episodes)."""
     raw_results: list[EpisodeResult] = []
     summaries: list[AggregateMetrics] = []
-    target_list = list(targets)
+    target_list = list(targets) if targets is not None else list(env.digital_env.outlet_nodes)
     seed_list = list(seeds)
     planner_list = list(planners)
     try:

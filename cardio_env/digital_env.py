@@ -80,13 +80,24 @@ class DigitalVascularEnv:
         inlet_mean_speed: float = 0.25,   # m/s in root LMCA
         inlet_pressure_mmhg: float = 100.0,
         load_trimesh: bool = True,
+        anatomy: str = "procedural",
+        topology_path: str | Path | None = None,
     ) -> None:
         self.assets_dir = Path(assets_dir)
+        self.anatomy = anatomy
         self.blood_viscosity = float(blood_viscosity)
         self.inlet_mean_speed = float(inlet_mean_speed)
         self.inlet_pressure_pa = float(inlet_pressure_mmhg) * self.MMHG_TO_PA
 
-        topo_path = self.assets_dir / "coronary_topology.json"
+        if topology_path is not None:
+            topo_path = Path(topology_path)
+        elif anatomy == "procedural":
+            topo_path = self.assets_dir / "coronary_topology.json"
+        elif anatomy == "patient_vmr":
+            topo_path = self.assets_dir / "patient_vmr_coronary_topology.json"
+        else:
+            raise ValueError(f"Unsupported anatomy '{anatomy}'; expected 'procedural' or 'patient_vmr'")
+        self.topology_path = topo_path
         stl_path = self.assets_dir / "coronary_lumen.stl"
         heart_path = self.assets_dir / "heart_myocardium.stl"
 
@@ -95,7 +106,7 @@ class DigitalVascularEnv:
         self.topology: dict = json.loads(topo_path.read_text(encoding="utf-8"))
 
         self.lumen_mesh: trimesh.Trimesh | None = None
-        if load_trimesh and stl_path.exists():
+        if load_trimesh and anatomy == "procedural" and topology_path is None and stl_path.exists():
             self.lumen_mesh = trimesh.load(stl_path, force="mesh")
         self.heart_stl_path: Path | None = heart_path if heart_path.exists() else None
         self.lumen_stl_path: Path = stl_path

@@ -120,6 +120,8 @@ class CardioNavEnv(gym.Env):
         shift_cfg: DistributionShiftConfig | None = None,
         load_trimesh: bool = False,
         render_mode: str | None = None,
+        anatomy: str = "procedural",
+        topology_path: str | Path | None = None,
     ) -> None:
         super().__init__()
         if render_mode is not None and render_mode not in self.metadata["render_modes"]:
@@ -160,6 +162,8 @@ class CardioNavEnv(gym.Env):
             assets_dir=self.assets_dir,
             blood_viscosity=self.base_viscosity * self.shift_cfg.viscosity_scale,
             load_trimesh=self.load_trimesh,
+            anatomy=anatomy,
+            topology_path=topology_path,
         )
         self.base_inlet_speed = self.digital_env.inlet_mean_speed
         node_pos = np.asarray([d["pos"] for _, d in self.digital_env.graph.nodes(data=True)])

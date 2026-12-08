@@ -29,3 +29,6 @@ exported_assets/*.vtp
 # Quick benchmark runs (full report in results/phase4_benchmark.md is tracked)
 results/*_quick.md
 exported_assets/*_quick.png
+
+# Raw SimVascular VMR downloads (reproducible via scripts/import_vmr_coronary.py)
+data/raw_vmr/
