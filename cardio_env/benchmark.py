@@ -32,6 +32,17 @@ TUNING_SEEDS: tuple[int, ...] = tuple(range(0, 10))
 TRAIN_SEEDS: tuple[int, ...] = tuple(range(100, 1000))
 EVAL_SEEDS: tuple[int, ...] = tuple(range(1000, 1020))
 
+PATIENT_TRAIN_MODELS: tuple[str, ...] = (
+    "0073_H_CORO_H",
+    "0075_H_CORO_CAD",
+    "0068_H_CORO_KD",
+    "0070_H_CORO_KD",
+    "0147_H_CORO_SVGD",
+    "0169_H_CORO_KD",
+    "0170_H_CORO_KD",
+)
+PATIENT_EVAL_MODELS: tuple[str, ...] = ("0066_H_CORO_H", "0076_H_CORO_CAD")
+
 # Two-sided 97.5% Student-t quantiles for df <= 30 (table); Cornish-Fisher expansion above.
 _T975 = {
     1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262,

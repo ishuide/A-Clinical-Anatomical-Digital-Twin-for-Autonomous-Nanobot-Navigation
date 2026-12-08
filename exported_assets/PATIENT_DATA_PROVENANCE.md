@@ -35,3 +35,18 @@
 | `LCx_dist` | `bif_lcx2` → `lcx_dist_tip` | 97.64 | 1.664 | 0.684 | 41 |
 | `OM1` | `bif_lcx1` → `om1_tip` | 69.64 | 0.979 | 0.601 | 30 |
 | `OM2` | `bif_lcx2` → `om2_tip` | 60.04 | 0.985 | 0.687 | 26 |
+
+## Multi-Patient VMR Cohort (`exported_assets/vmr_cohort/`, `scripts/import_vmr_cohort.py`)
+Nine CT-derived human left coronary trees from the NIH SimVascular VMR (`dataset-svprojects.csv`), converted from `cm` → `m`, junction-trimmed (`cos >= 0.60`, `< 70°` turn), and partitioned into strictly disjoint **training** (`PATIENT_TRAIN_MODELS`) and held-out **evaluation** (`PATIENT_EVAL_MODELS`) splits:
+
+| Model ID | Split | Disease | Sex / Age | Nodes / Edges / Outlets | $R$ Range (mm) | Archive URL |
+|---|---|---|---:|---:|---:|---|
+| `0073_H_CORO_H` | `train` | Healthy | F / 28 | 12 / 11 / 6 | 0.66–2.67 | [zip](https://www.vascularmodel.com/svprojects/0073_H_CORO_H.zip) |
+| `0075_H_CORO_CAD` | `train` | Coronary Artery Disease | F / 50 | 14 / 13 / 7 | 0.53–2.91 | [zip](https://www.vascularmodel.com/svprojects/0075_H_CORO_CAD.zip) |
+| `0068_H_CORO_KD` | `train` | Kawasaki Disease | M / 14 | 12 / 11 / 6 | 0.57–4.22 | [zip](https://www.vascularmodel.com/svprojects/0068_H_CORO_KD.zip) |
+| `0070_H_CORO_KD` | `train` | Kawasaki Disease | M / 24 | 12 / 11 / 6 | 0.56–4.25 | [zip](https://www.vascularmodel.com/svprojects/0070_H_CORO_KD.zip) |
+| `0147_H_CORO_SVGD` | `train` | Saphenous Vein Graft Disease | - / - | 10 / 9 / 5 | 0.48–2.70 | [zip](https://www.vascularmodel.com/svprojects/0147_H_CORO_SVGD.zip) |
+| `0169_H_CORO_KD` | `train` | Kawasaki Disease | M / 18 | 10 / 9 / 5 | 0.52–2.78 | [zip](https://www.vascularmodel.com/svprojects/0169_H_CORO_KD.zip) |
+| `0170_H_CORO_KD` | `train` | Kawasaki Disease | M / 28 | 10 / 9 / 5 | 0.52–4.39 | [zip](https://www.vascularmodel.com/svprojects/0170_H_CORO_KD.zip) |
+| `0066_H_CORO_H` | `eval` | Healthy | F / 63 | 12 / 11 / 6 | 0.60–2.64 | [zip](https://www.vascularmodel.com/svprojects/0066_H_CORO_H.zip) |
+| `0076_H_CORO_CAD` | `eval` | Coronary Artery Disease | F / 72 | 12 / 11 / 6 | 0.73–2.67 | [zip](https://www.vascularmodel.com/svprojects/0076_H_CORO_CAD.zip) |

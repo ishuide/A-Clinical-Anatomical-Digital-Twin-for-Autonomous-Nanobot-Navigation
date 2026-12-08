@@ -6,6 +6,8 @@ Importing the package registers the Gymnasium id "CardioNav-v0".
 
 from cardio_env.benchmark import (
     EVAL_SEEDS,
+    PATIENT_EVAL_MODELS,
+    PATIENT_TRAIN_MODELS,
     TRAIN_SEEDS,
     TUNING_SEEDS,
     AggregateMetrics,
@@ -47,6 +49,8 @@ from cardio_env.viz import add_studio_lighting, compute_cardiac_camera, render_c
 
 __all__ = [
     "EVAL_SEEDS",
+    "PATIENT_EVAL_MODELS",
+    "PATIENT_TRAIN_MODELS",
     "TRAIN_SEEDS",
     "TUNING_SEEDS",
     "AggregateMetrics",
