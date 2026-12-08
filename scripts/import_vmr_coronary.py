@@ -95,18 +95,51 @@ def convert_vmr_to_topology(zip_path: Path, out_path: Path) -> dict:
     assert 0 < i_lcx < i_d1 < i_d2 < len(lad_p) - 1, (i_lcx, i_d1, i_d2)
     assert 0 < i_om1 < i_om2 < len(lcx_p) - 1, (i_om1, i_om2)
 
-    def _prepend_junction(j_pt: np.ndarray, pts: np.ndarray, rads: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        if float(np.linalg.norm(pts[0] - j_pt)) <= 1e-6:
-            return pts, rads
-        return np.vstack([j_pt[None, :], pts]), np.concatenate([[rads[0]], rads])
+    def _trim_and_prepend_junction(
+        par_pts: np.ndarray,
+        j_idx: int,
+        pts: np.ndarray,
+        rads: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray, int]:
+        j_pt = par_pts[j_idx]
+        t_par = par_pts[j_idx] - par_pts[max(0, j_idx - 1)]
+        t_par = t_par / max(float(np.linalg.norm(t_par)), 1e-12)
+        d_distal = pts[min(4, len(pts) - 1)] - j_pt
+        d_distal = d_distal / max(float(np.linalg.norm(d_distal)), 1e-12)
 
-    lcx_p, lcx_r = _prepend_junction(lad_p[i_lcx], lcx_p, lcx_r)
-    i_om1 += 1
-    i_om2 += 1
-    d1_p, d1_r = _prepend_junction(lad_p[i_d1], d1_p, d1_r)
-    d2_p, d2_r = _prepend_junction(lad_p[i_d2], d2_p, d2_r)
-    om1_p, om1_r = _prepend_junction(lcx_p[i_om1], om1_p, om1_r)
-    om2_p, om2_r = _prepend_junction(lcx_p[i_om2], om2_p, om2_r)
+        # Drop leading contours whose chord from j_pt steps upstream of the bifurcation
+        # along the parent tangent or opposite to the child's distal departure direction.
+        start_k = 0
+        for k in range(len(pts) - 1):
+            v = pts[k] - j_pt
+            if float(np.dot(v, d_distal)) > 0.0 and float(np.dot(v, t_par)) > 0.0:
+                start_k = k
+                break
+        else:
+            for k in range(len(pts) - 1):
+                if float(np.dot(pts[k] - j_pt, d_distal)) > 0.0:
+                    start_k = k
+                    break
+
+        trimmed_p = pts[start_k:]
+        trimmed_r = rads[start_k:]
+        if float(np.linalg.norm(trimmed_p[0] - j_pt)) <= 1e-6:
+            return trimmed_p, trimmed_r, start_k
+        return (
+            np.vstack([j_pt[None, :], trimmed_p]),
+            np.concatenate([[trimmed_r[0]], trimmed_r]),
+            start_k,
+        )
+
+    lcx_p, lcx_r, lcx_trim = _trim_and_prepend_junction(lad_p, i_lcx, lcx_p, lcx_r)
+    if lcx_trim == 0 and float(np.linalg.norm(lcx_p[1] - lad_p[i_lcx])) > 1e-6:
+        i_om1 += 1
+        i_om2 += 1
+    d1_p, d1_r, d1_trim = _trim_and_prepend_junction(lad_p, i_d1, d1_p, d1_r)
+    d2_p, d2_r, d2_trim = _trim_and_prepend_junction(lad_p, i_d2, d2_p, d2_r)
+    om1_p, om1_r, om1_trim = _trim_and_prepend_junction(lcx_p, i_om1, om1_p, om1_r)
+    om2_p, om2_r, om2_trim = _trim_and_prepend_junction(lcx_p, i_om2, om2_p, om2_r)
+    print(f"Trimmed upstream contours: LCx={lcx_trim}, D1={d1_trim}, D2={d2_trim}, OM1={om1_trim}, OM2={om2_trim}")
 
     nodes = {
         "root": {"pos": lad_p[0].tolist(), "type": "inlet"},

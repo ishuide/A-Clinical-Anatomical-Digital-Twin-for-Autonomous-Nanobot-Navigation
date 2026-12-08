@@ -164,9 +164,9 @@ CBF, planner, environment and statistics code, and the suite caught all 35.
   `13–21%`, whereas `BC+PPO (GNN)` reaches `80.0% [58.4, 91.9]` (`79.0%` contact-free,
   `0.00%` contact) and `Residual GNN+PPO` reaches `80.0% [58.4, 91.9]` (`68.0%` contact-free;
   `70.0%` under `Balloon + shifts`). Zero-shot transfer to the unseen 6-outlet VMR patient
-  tree yields `31.7% [15.7, 53.5]` (`Balloon 2%`) and `27.5% [12.8, 49.4]` (`Balloon + shifts`)
-  for `Residual GNN+PPO` (vs. `32.5%` / `25.0%` `Graph-Guided`), while standalone `BC+PPO (GNN)`
-  drops to `14.2% [4.8, 35.1]` (`Balloon 2%`).
+  tree yields `46.7% [27.2, 67.2]` (`Balloon 2%`) and `33.3% [16.9, 55.1]` (`Balloon + shifts`)
+  for `Residual GNN+PPO` (vs. `45.8%` / `32.5%` `Graph-Guided`), while standalone `BC+PPO (GNN)`
+  drops to `16.7% [6.1, 37.9]` (`Balloon 2%`).
 
 ## Layout
 

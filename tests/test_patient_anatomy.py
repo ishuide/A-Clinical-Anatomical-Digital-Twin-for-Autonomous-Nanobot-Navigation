@@ -65,6 +65,23 @@ def test_patient_tree_capsule_sdf_sign_checks(patient_env: DigitalVascularEnv) -
         assert q_out.wall_clearance < 0.0
 
 
+def test_patient_tree_junctions_non_retrograde(patient_env: DigitalVascularEnv) -> None:
+    g = patient_env.graph
+    for u, _v, d in g.edges(data=True):
+        seg = patient_env.segments[d["id"]]
+        c = seg.centerline
+        d01 = c[1] - c[0]
+        d03 = c[min(3, len(c) - 1)] - c[0]
+        d12 = c[2] - c[1]
+        assert float(np.dot(d01, d03)) > 0.0
+        cos_turn = float(np.dot(d01, d12)) / (float(np.linalg.norm(d01)) * float(np.linalg.norm(d12)))
+        assert cos_turn > -0.5  # strictly less than 120 deg turn at vertex 1
+        for _, _, pd in g.in_edges(u, data=True):
+            p_seg = patient_env.segments[pd["id"]]
+            t_par = p_seg.centerline[-1] - p_seg.centerline[-2]
+            assert float(np.dot(d01, t_par)) > 0.0
+
+
 def test_patient_tree_cardionav_and_graph_wrapper_rollout() -> None:
     env = CardioNavEnv(anatomy="patient_vmr", load_trimesh=False)
     wrapped = VascularGraphObsWrapper(env)
