@@ -144,9 +144,11 @@ CBF, planner, environment and statistics code, and the suite caught all 35.
 
 ## Known limitations
 
-- The vessel tree is procedural, not taken from patient imaging. The junction is a union of
-  capsules, so the parent vessel's distal cap forms a low-flow pocket at the outer wall of
-  each bifurcation, qualitatively like the recirculation zone there.
+- Both procedural (`anatomy="procedural"`, default) and patient-derived CT coronary trees
+  (`anatomy="patient_vmr"`, NIH SimVascular VMR `0066_H_CORO_H`, 12 nodes / 11 edges / 6
+  outlets; see `exported_assets/PATIENT_DATA_PROVENANCE.md`) are supported. Junctions remain
+  a union of capsules, so the parent vessel's distal cap forms a low-flow pocket at the outer
+  wall of each bifurcation.
 - Flow is quasi-steady and lubrication-style: curvature-driven secondary (Dean) vortices at
   bends are modelled via a divergence-free no-slip mode scaled by `De^2 / (1152 + De^2)`,
   while full 3D flow separation at sharp bifurcations is not modelled.
@@ -157,8 +159,14 @@ CBF, planner, environment and statistics code, and the suite caught all 35.
   sub-step cap whenever wall clearance `< 100 µm` (vs. `0.2 mm` in the bulk lumen). Across
   nine near-wall releases (`15–45 µm` clearance), default integration matches a `25 µm`
   reference on every outlet and within `0.4%–13.3%` on transit time (median `2.1%`).
-- No RL baseline yet (Phase 5). The environment passes `check_env` and supports
-  `gym.vector`.
+- Phase 5 RL baselines (`results/phase5_*.md`, `results/patient_vmr_benchmark.md`): on the
+  procedural tree under 2% balloon flow (`EVAL_SEEDS`), unprivileged/scratch PPO reaches
+  `13–21%`, whereas `BC+PPO (GNN)` reaches `80.0% [58.4, 91.9]` (`79.0%` contact-free,
+  `0.00%` contact) and `Residual GNN+PPO` reaches `80.0% [58.4, 91.9]` (`68.0%` contact-free;
+  `70.0%` under `Balloon + shifts`). Zero-shot transfer to the unseen 6-outlet VMR patient
+  tree yields `31.7% [15.7, 53.5]` (`Balloon 2%`) and `27.5% [12.8, 49.4]` (`Balloon + shifts`)
+  for `Residual GNN+PPO` (vs. `32.5%` / `25.0%` `Graph-Guided`), while standalone `BC+PPO (GNN)`
+  drops to `14.2% [4.8, 35.1]` (`Balloon 2%`).
 
 ## Layout
 
