@@ -1,55 +1,55 @@
 # Next steps (handoff to Antigravity)
 
-Prioritised work after commit `8bcb104` (CI green on `cardio-env-2`). Follow `AGENTS.md` for every task:
-5 um robots only, tuning seeds disjoint from evaluation seeds, oracle-based tests, and quote only
-numbers from verified runs. Run `.venv\Scripts\ruff.exe check .` and `.venv\Scripts\pytest.exe -q`
-before finishing any task. One task per commit.
+Working branch: `cardio-env-2` (local branch renamed from `main` to match `origin/cardio-env-2`).
+Follow `AGENTS.md` for every task: 5 um robots only, `TUNING_SEEDS` / `TRAIN_SEEDS` / `EVAL_SEEDS`
+kept disjoint, oracle-based tests, and quote only numbers from verified runs. Run
+`.venv\Scripts\ruff.exe check .` and `.venv\Scripts\pytest.exe -q` before finishing any task.
+One task per commit.
 
-## 1. Fourth CodeRabbit pass
-- Run `coderabbit review --base-commit 7458a4d --agent` (reviews everything since the Antigravity
-  baseline, including the third-pass fixes that landed inside `8517df0`).
-- Check each finding against the code before acting; fix the valid ones with a regression test,
+## Done (since baseline `7458a4d`)
+- Phase 5 RL baselines: MLP-PPO, domain-randomised CBF-PPO, GATv2 GNN+PPO, residual GNN+PPO,
+  BC-warmstarted GNN+PPO (`results/phase5_*.md`). None beats streamline selection on success
+  (best: 80.0% [58.4, 91.9], +0.0 pp vs Graph-Guided).
+- CBF k-sigma x position-noise trade-off sweep (`results/cbf_tradeoff_sweep.md`).
+- Deterministic success/failure 3D comparison episodes.
+- Near-wall Heun drift step + adaptive 50 um cap, Goldman-Cox-Brenner advection lag,
+  Dean secondary flow at bends.
+- SimVascular VMR patient tree `0066_H_CORO_H` benchmarked (`results/patient_vmr_benchmark.md`);
+  9-patient VMR cohort imported (`exported_assets/vmr_cohort/`).
+- WIP committed in `74228af`: SE(3)-invariant graph observations and `MultiAnatomyCardioEnv`.
+
+## 1. Verify the WIP commit in the project venv
+- Run `.venv\Scripts\pytest.exe -q tests/test_rl_ppo.py tests/test_patient_anatomy.py`
+  (torch / torch_geometric tests were not runnable where `74228af` was committed).
+- Fix any failures with a regression test.
+- Done when: the full suite passes locally and in CI.
+
+## 2. CodeRabbit pass (not yet done)
+- Run `coderabbit review --base-commit 7458a4d --agent`.
+- Check each finding against the code before acting; fix valid ones with a regression test,
   and list rejected findings with the reason in the commit message.
-- Done when: every finding is fixed or rejected with a reason, and lint + tests pass.
 
-## 2. GitHub branch layout (USER DECISION, do not do)
-`cardio-env-2` and GitHub `main` (older project, paper, UQ section) share no history. Wait for the
-user to choose between making `cardio-env-2` the default branch and merging into `main`.
+## 3. GitHub branch layout (USER DECISION, do not do)
+`cardio-env-2` and GitHub `main` (older project, paper, UQ section) share no history. Wait for
+the user to choose between making `cardio-env-2` the default branch and merging into `main`.
 
-## 3. Phase 5: reinforcement-learning baseline
-- Train PPO (stable-baselines3 or a small hand-written PPO) on `CardioNav-v0`, using the balloon
-  scenario (`DistributionShiftConfig(flow_scale=0.02)`) first, `gym.vector` for parallel envs.
-- Train and select hyperparameters on `TUNING_SEEDS` only; evaluate on `EVAL_SEEDS` with
-  `evaluate_planners`, so it lands in the same report with `clustered_rate_ci` and
-  `paired_difference_ci` against passive drift. Add a thin `BasePlanner` wrapper around the policy.
-- Report training compute, number of training seeds, and the learning curve. If PPO does not beat
-  streamline selection (80% [58, 92] under balloon), say so; do not tune on evaluation seeds.
-- Done when: a reproducible training script, a saved policy, a benchmark row, and a test that loads
-  the policy and runs one episode.
+## 4. Evaluate the rest of the VMR cohort
+- Benchmark classical planners (and the existing RL checkpoints, zero-shot) on every tree in
+  `exported_assets/vmr_cohort/manifest.json`, not only `0066`.
+- Report per-patient and pooled success with seed-level Wilson CIs; note outlet counts and
+  disease category (H / KD / CAD / SVGD) per tree.
 
-## 4. Measure the CBF safety-versus-reachability trade-off
-- Sweep `noise_k_sigma` in {1, 2, 3} x `position_noise_std_m` in {0, 100e-6, 250e-6} for
-  `RiskAwareGraphCBFPlanner` vs `GraphGuidedPlanner` under balloon occlusion, on `EVAL_SEEDS`.
-- Report success, contact-free success, and `cbf_uncertified_steps` per cell with seed-level CIs.
-- Then replace the README sentence marked "not re-measured here" with the measured result.
+## 5. Train on the SE(3)-invariant, multi-anatomy setup
+- Train PPO (residual on Graph-Guided) with `InvariantVascularGraphObsWrapper` in
+  `MultiAnatomyCardioEnv` on `TRAIN_SEEDS` and `PATIENT_TRAIN_MODELS` only; select checkpoints on
+  `TUNING_SEEDS`; evaluate on held-out patients and `EVAL_SEEDS`.
+- Log a learning curve with more than two points; report compute and wall time.
+- If it does not beat Graph-Guided, say so.
 
-## 5. Choose the 3D comparison episode on purpose
-- `demo_phase4_baselines.py` currently renders the first evaluation seed, which is a failure for
-  streamline selection. Render one success and one failure episode, each labelled as such in the
-  image title, chosen by a documented rule (e.g. first success / first failure in seed order).
+## 6. Make the mutation-testing claim reproducible
+- README states 35/35 injected bugs were caught, but no script is in the repo. Add
+  `scripts/mutation_check.py` (or document the tool used) and its output, or reword the claim.
 
-## 6. Near-wall integration accuracy
-- Near-wall transit times are step-size sensitive (one release: 6.0 s at the 0.2 mm cap vs 4.0 s
-  with a 25 um reference). Outlet identity is already converged.
-- Try a Heun (predictor-corrector) drift step or a smaller cap when clearance < ~50 um, and show
-  convergence against the 25 um reference on several releases. Watch the benchmark runtime.
-- Done when: near-wall times agree with the reference within a stated tolerance and the README
-  limitation is updated with the new numbers.
-
-## 7. Physics gaps listed in README "Known limitations" (in order of effort)
-1. Near-wall advection lag (Goldman-Cox-Brenner translation coefficient for a sphere in shear).
-2. Secondary Dean flow at bends (needs vessel curvature, already available from the centreline).
-3. Patient-derived vessel tree instead of the procedural one (needs imaging data; ask the user).
-
-Each physics change needs a closed-form or literature oracle in `tests/`, and a full benchmark
-rerun (`demo_phase4_baselines.py`, ~13 min) so `results/phase4_benchmark.md` stays consistent.
+## 7. README RL summary
+- Add one plain sentence to the RL paragraph: no RL policy beats streamline selection on
+  success; the residual policy only raises contact-free success (59% -> 68%, overlapping CIs).
