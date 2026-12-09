@@ -277,16 +277,19 @@ def _rotate_translate_env(env: CardioNavEnv, rot: np.ndarray, trans: np.ndarray)
     de = env.digital_env
     for _, nd in de.graph.nodes(data=True):
         nd["pos"] = (rot @ np.asarray(nd["pos"], dtype=np.float64)) + trans
-    for eid, seg in list(de._raw_segments.items()):
-        new_seg = dataclasses.replace(
-            seg,
-            centerline=(seg.centerline @ rot.T) + trans[None, :],
-            tangents=seg.tangents @ rot.T,
-            vertex_tangents=(seg.vertex_tangents @ rot.T) if seg.vertex_tangents is not None else None,
-            dean_e_out=(seg.dean_e_out @ rot.T) if seg.dean_e_out is not None else None,
-            dean_e_perp=(seg.dean_e_perp @ rot.T) if seg.dean_e_perp is not None else None,
-        )
-        de._raw_segments[eid] = new_seg
+    # Both the raw segments and the flow-solved `segments` (read by query_geometry,
+    # the query index and local_vessel_frame) must be transformed, or the rotated twin
+    # is queried against unrotated vessel geometry.
+    for seg_dict in (de._raw_segments, de.segments):
+        for eid, seg in list(seg_dict.items()):
+            seg_dict[eid] = dataclasses.replace(
+                seg,
+                centerline=(seg.centerline @ rot.T) + trans[None, :],
+                tangents=seg.tangents @ rot.T,
+                vertex_tangents=(seg.vertex_tangents @ rot.T) if seg.vertex_tangents is not None else None,
+                dean_e_out=(seg.dean_e_out @ rot.T) if seg.dean_e_out is not None else None,
+                dean_e_perp=(seg.dean_e_perp @ rot.T) if seg.dean_e_perp is not None else None,
+            )
     de._build_query_index()
     env.goal_pos = (rot @ env.goal_pos) + trans
 
