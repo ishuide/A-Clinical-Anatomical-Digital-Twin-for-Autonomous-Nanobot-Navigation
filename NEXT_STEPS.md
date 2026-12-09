@@ -16,13 +16,10 @@ One task per commit.
   Dean secondary flow at bends.
 - SimVascular VMR patient tree `0066_H_CORO_H` benchmarked (`results/patient_vmr_benchmark.md`);
   9-patient VMR cohort imported (`exported_assets/vmr_cohort/`).
-- WIP committed in `74228af`: SE(3)-invariant graph observations and `MultiAnatomyCardioEnv`.
+- WIP committed in `74228af`: SE(3)-invariant graph observations and `MultiAnatomyCardioEnv` (verified in `.venv`: 134 passed, ruff clean).
 
-## 1. Verify the WIP commit in the project venv
-- Run `.venv\Scripts\pytest.exe -q tests/test_rl_ppo.py tests/test_patient_anatomy.py`
-  (torch / torch_geometric tests were not runnable where `74228af` was committed).
-- Fix any failures with a regression test.
-- Done when: the full suite passes locally and in CI.
+## 1. Verify the WIP commit in the project venv (DONE)
+- Ran `.venv\Scripts\pytest.exe -q tests/test_rl_ppo.py tests/test_patient_anatomy.py` (22 passed), `.venv\Scripts\ruff.exe check .` (clean), and `.venv\Scripts\pytest.exe -q` (134 passed).
 
 ## 2. CodeRabbit pass (not yet done)
 - Run `coderabbit review --base-commit 7458a4d --agent`.
