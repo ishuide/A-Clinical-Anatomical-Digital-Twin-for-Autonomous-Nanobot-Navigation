@@ -268,3 +268,160 @@ def test_bc_gnn_ppo_checkpoint_loads_and_completes_episode(use_cbf: bool) -> Non
     assert steps >= 1
     assert info["outcome"] in OUTCOMES
     assert np.all(np.isfinite(info["pos"]))
+
+
+def _rotate_translate_env(env: CardioNavEnv, rot: np.ndarray, trans: np.ndarray) -> None:
+    """Apply an exact rigid SE(3) transformation x' = R @ x + t to vascular geometry in-place."""
+    import dataclasses
+
+    de = env.digital_env
+    for _, nd in de.graph.nodes(data=True):
+        nd["pos"] = (rot @ np.asarray(nd["pos"], dtype=np.float64)) + trans
+    for eid, seg in list(de._raw_segments.items()):
+        new_seg = dataclasses.replace(
+            seg,
+            centerline=(seg.centerline @ rot.T) + trans[None, :],
+            tangents=seg.tangents @ rot.T,
+            vertex_tangents=(seg.vertex_tangents @ rot.T) if seg.vertex_tangents is not None else None,
+            dean_e_out=(seg.dean_e_out @ rot.T) if seg.dean_e_out is not None else None,
+            dean_e_perp=(seg.dean_e_perp @ rot.T) if seg.dean_e_perp is not None else None,
+        )
+        de._raw_segments[eid] = new_seg
+    de._build_query_index()
+    env.goal_pos = (rot @ env.goal_pos) + trans
+
+
+def test_se3_invariant_wrapper_invariance_and_action_equivariance() -> None:
+    import torch
+
+    from cardio_env.graph_rl import (
+        INV_EDGE_DIM,
+        INV_NODE_DIM,
+        INV_OBS_DIM,
+        GNNPPOConfig,
+        InvariantVascularGraphObsWrapper,
+        build_gnn_actor_critic,
+        local_vessel_frame,
+    )
+    from cardio_env.gym_env import SensedState
+
+    cohort_eval = Path("exported_assets/vmr_cohort/0073_H_CORO_H.json")
+    env_a = CardioNavEnv(topology_path=cohort_eval, load_trimesh=False)
+    env_b = CardioNavEnv(topology_path=cohort_eval, load_trimesh=False)
+    target = env_a.DISTAL_TARGETS[0]
+    shift_cfg = DistributionShiftConfig(flow_scale=0.02)
+    obs_a, info_a = env_a.reset(seed=100, options={"target_tip": target, "shift_cfg": shift_cfg})
+    obs_b, info_b = env_b.reset(seed=100, options={"target_tip": target, "shift_cfg": shift_cfg})
+
+    # Random proper rotation R in SO(3) (QR with det=+1) and arbitrary 3D translation t
+    rng = np.random.default_rng(42)
+    q, r_qr = np.linalg.qr(rng.standard_normal((3, 3)))
+    rot = q @ np.diag(np.sign(np.diag(r_qr)))
+    if np.linalg.det(rot) < 0:
+        rot[:, 0] *= -1.0
+    trans = np.array([0.45, -0.82, 1.37], dtype=np.float64)
+    _rotate_translate_env(env_b, rot, trans)
+
+    sensed_a = info_a["sensed"]
+    pos_b = (rot @ sensed_a.pos) + trans
+    geom_b = env_b.digital_env.query_geometry(pos_b)
+    sensed_b = SensedState(
+        pos=pos_b,
+        goal_delta=rot @ sensed_a.goal_delta,
+        v_flow=rot @ sensed_a.v_flow,
+        geom=geom_b,
+    )
+
+    frame_a = local_vessel_frame(env_a.digital_env, sensed_a)
+    frame_b = local_vessel_frame(env_b.digital_env, sensed_b)
+    assert np.allclose(frame_a.T @ frame_a, np.eye(3), atol=1e-12)
+    assert np.isclose(np.linalg.det(frame_a), 1.0, atol=1e-12)
+    assert np.allclose(frame_b, rot @ frame_a, atol=1e-5)
+
+    wrap_a = InvariantVascularGraphObsWrapper(env_a)
+    wrap_b = InvariantVascularGraphObsWrapper(env_b)
+    wrap_a.builder.update_for_episode(env_a, target)
+    wrap_b.builder.update_for_episode(env_b, target)
+    dict_a = wrap_a.builder.build_dict(env_a, obs_a, sensed_a)
+    dict_b = wrap_b.builder.build_dict(env_b, obs_b, sensed_b)
+
+    for key in ("obs", "node_x", "edge_attr", "edge_index", "robot_node_idx"):
+        assert np.allclose(dict_a[key], dict_b[key], atol=1e-5), f"Mismatch in {key}"
+
+    # Verify policy forward pass + local-to-world action mapping is SE(3)-equivariant
+    torch.manual_seed(7)
+    cfg = GNNPPOConfig(
+        obs_dim=INV_OBS_DIM,
+        node_dim=INV_NODE_DIM,
+        edge_dim=INV_EDGE_DIM,
+        frame_invariant=True,
+    )
+    model = build_gnn_actor_critic(cfg, actor_init_std=1.0)
+    model.eval()
+    with torch.inference_mode():
+        a_loc = model.act_deterministic(
+            torch.as_tensor(dict_a["obs"]).unsqueeze(0),
+            torch.as_tensor(dict_a["node_x"]).unsqueeze(0),
+            torch.as_tensor(dict_a["edge_index"], dtype=torch.long).unsqueeze(0),
+            torch.as_tensor(dict_a["edge_attr"]).unsqueeze(0),
+            torch.as_tensor(dict_a["robot_node_idx"], dtype=torch.long).unsqueeze(0),
+        ).squeeze(0).numpy()
+        b_loc = model.act_deterministic(
+            torch.as_tensor(dict_b["obs"]).unsqueeze(0),
+            torch.as_tensor(dict_b["node_x"]).unsqueeze(0),
+            torch.as_tensor(dict_b["edge_index"], dtype=torch.long).unsqueeze(0),
+            torch.as_tensor(dict_b["edge_attr"]).unsqueeze(0),
+            torch.as_tensor(dict_b["robot_node_idx"], dtype=torch.long).unsqueeze(0),
+        ).squeeze(0).numpy()
+
+    u_world_a = wrap_a.builder.local_to_world_action(a_loc)
+    u_world_b = wrap_b.builder.local_to_world_action(b_loc)
+    assert np.allclose(u_world_b, rot @ u_world_a, atol=1e-5)
+
+    # Also verify padded graph (16 nodes, 32 edges) matches unpadded forward pass identically
+    wrap_pad = InvariantVascularGraphObsWrapper(env_a, max_nodes=16, max_edges=32)
+    wrap_pad.builder.update_for_episode(env_a, target)
+    dict_pad = wrap_pad.builder.build_dict(env_a, obs_a, sensed_a)
+    with torch.inference_mode():
+        a_pad = model.act_deterministic(
+            torch.as_tensor(dict_pad["obs"]).unsqueeze(0),
+            torch.as_tensor(dict_pad["node_x"]).unsqueeze(0),
+            torch.as_tensor(dict_pad["edge_index"], dtype=torch.long).unsqueeze(0),
+            torch.as_tensor(dict_pad["edge_attr"]).unsqueeze(0),
+            torch.as_tensor(dict_pad["robot_node_idx"], dtype=torch.long).unsqueeze(0),
+        ).squeeze(0).numpy()
+    assert np.allclose(a_pad, a_loc, atol=1e-5)
+
+
+@pytest.mark.parametrize("residual_base", [None, "graph_guided"])
+def test_multi_anatomy_cardio_env_samples_and_rolls_out(residual_base: str | None) -> None:
+    from cardio_env.benchmark import PATIENT_TRAIN_MODELS, TRAIN_SEEDS
+    from cardio_env.graph_rl import MultiAnatomyCardioEnv
+
+    env = MultiAnatomyCardioEnv(
+        anatomies=("procedural",) + PATIENT_TRAIN_MODELS,
+        seeds=TRAIN_SEEDS,
+        frame_invariant=True,
+        residual_base=residual_base,
+        worker_seed=3,
+    )
+    seen = set()
+    for _ in range(20):
+        obs_dict, info = env.reset()
+        assert env.observation_space.contains(obs_dict)
+        seen.add(info["anatomy"])
+    assert len(seen) >= 4
+    assert "procedural" in seen or any(m in seen for m in PATIENT_TRAIN_MODELS)
+
+    # Complete one full episode step-by-step
+    obs_dict, info = env.reset()
+    assert env.observation_space.contains(obs_dict)
+    term = trunc = False
+    steps = 0
+    while not (term or trunc) and steps < 50:
+        act = np.array([1.0, 0.0, 0.0], dtype=np.float32) if residual_base is None else np.zeros(3, dtype=np.float32)
+        obs_dict, rew, term, trunc, info = env.step(act)
+        assert env.observation_space.contains(obs_dict)
+        assert np.isfinite(rew)
+        steps += 1
+    assert steps >= 1
