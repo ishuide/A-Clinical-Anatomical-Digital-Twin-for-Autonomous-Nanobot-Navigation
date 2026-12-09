@@ -21,10 +21,8 @@ One task per commit.
 ## 1. Verify the WIP commit in the project venv (DONE)
 - Ran `.venv\Scripts\pytest.exe -q tests/test_rl_ppo.py tests/test_patient_anatomy.py` (22 passed), `.venv\Scripts\ruff.exe check .` (clean), and `.venv\Scripts\pytest.exe -q` (134 passed).
 
-## 2. CodeRabbit pass (not yet done)
-- Run `coderabbit review --base-commit 7458a4d --agent`.
-- Check each finding against the code before acting; fix valid ones with a regression test,
-  and list rejected findings with the reason in the commit message.
+## 2. CodeRabbit pass (SKIPPED - CLI WebSocket error)
+- `coderabbit review --base-commit 7458a4d --agent` failed with `con_err: webSocket connection failed` (non-recoverable); skipped per user instruction.
 
 ## 3. GitHub branch layout (USER DECISION, do not do)
 `cardio-env-2` and GitHub `main` (older project, paper, UQ section) share no history. Wait for
