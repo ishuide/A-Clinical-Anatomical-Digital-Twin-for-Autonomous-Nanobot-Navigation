@@ -199,6 +199,31 @@ def _load_ctgr_file(ctgr_path: Path) -> tuple[np.ndarray, np.ndarray]:
     return np.asarray(pts, dtype=np.float64), np.asarray(rads, dtype=np.float64)
 
 
+def _drop_spike_contours(
+    pts: np.ndarray, rads: np.ndarray, label: str = "", jump_factor: float = 5.0
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Remove interior contours that jump out and straight back (a stray contour from another path).
+
+    Contour i is a spike when both of its gaps exceed `jump_factor` x the branch's median contour
+    spacing and its two neighbours are closer to each other than half the shorter gap. In the VMR
+    cohort this matches exactly one contour: 0075_H_CORO_CAD lc1_fix index 1, which sits on the
+    unrelated `lc1_test` path 93 mm away.
+    """
+    if len(pts) < 3:
+        return pts, rads
+    gaps = np.linalg.norm(np.diff(pts, axis=0), axis=1)
+    med = float(np.median(gaps))
+    keep = np.ones(len(pts), dtype=bool)
+    for i in range(1, len(pts) - 1):
+        a, b = float(gaps[i - 1]), float(gaps[i])
+        across = float(np.linalg.norm(pts[i + 1] - pts[i - 1]))
+        if a > jump_factor * med and b > jump_factor * med and across < 0.5 * min(a, b):
+            keep[i] = False
+            print(f"[spike] {label} contour {i}: jumps {a * 1e3:.1f} / {b * 1e3:.1f} mm (median {med * 1e3:.2f} mm)")
+    return pts[keep], rads[keep]
+
+
 def _resample_polyline(
     pts: np.ndarray, rads: np.ndarray, max_step_m: float = 2.5e-3, min_pts: int = 8
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -282,6 +307,7 @@ def build_model_topology(model_id: str, specs: list[BranchSpec], raw_root: Path,
         pts_list, rads_list = [], []
         for part in sp.ctgr_parts:
             p, r = _load_ctgr_file(seg_dir / f"{part}.ctgr")
+            p, r = _drop_spike_contours(p, r, label=f"{model_id}/{part}")
             pts_list.append(p)
             rads_list.append(r)
         key = sp.ctgr_parts[0]
