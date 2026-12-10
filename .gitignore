@@ -32,3 +32,6 @@ exported_assets/*_quick.png
 
 # Raw SimVascular VMR downloads (reproducible via scripts/import_vmr_coronary.py)
 data/raw_vmr/
+
+# Per-tree resume cache for scripts/benchmark_vmr_cohort.py
+results/.vmr_cohort_cache/
