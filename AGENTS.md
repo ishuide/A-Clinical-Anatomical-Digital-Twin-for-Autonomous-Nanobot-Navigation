@@ -7,7 +7,7 @@
 - `results/`: generated Phase 4 benchmark Markdown tables.
 
 ## Verified commands (run from repository root)
-- **Setup:** `.venv\Scripts\python.exe -m pip install -e . pytest ruff`
+- **Setup:** `.venv\Scripts\python.exe -m pip install -e ".[rl]" pytest ruff` (`rl` adds torch + torch-geometric for the PPO/GNN baselines; CI installs the CPU torch wheel)
 - **Lint (matches CI):** `.venv\Scripts\ruff.exe check .`
 - **Test suite (matches CI):** `.venv\Scripts\pytest.exe -q`
 - **Quick benchmark (safe; does not overwrite `results/phase4_benchmark.md`):** `.venv\Scripts\python.exe demo_phase4_baselines.py --quick`

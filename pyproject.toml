@@ -19,6 +19,13 @@ dependencies = [
     "matplotlib>=3.8",
 ]
 
+[project.optional-dependencies]
+# PPO / GNN-PPO baselines (cardio_env.rl, cardio_env.graph_rl) and their checkpoint tests
+rl = [
+    "torch>=2.4",
+    "torch-geometric>=2.5",
+]
+
 [dependency-groups]
 dev = [
     "ruff>=0.9",
