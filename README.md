@@ -16,6 +16,7 @@ statistically honest benchmark.
 | Stokes drag (μ = 3.5 mPa·s) | 3.30e-7 N·s/m | 6πμa |
 | Free-space self speed | **0.76 mm/s** | F / γ |
 | Resting LMCA mean flow | **250 mm/s** | Doppler-typical, ~240 ml/min |
+| Patient (VMR) tree inflow | **3.98 ml/s** | same resting inflow for every patient (250 mm/s through the procedural 2.25 mm inlet); not scaled by the patient's inlet width |
 | Particle Reynolds number | ~1e-5 – 1e-3 | ρ·v_rel·2a/μ |
 | Brownian step (20 ms) | ~16 nm | √(2Dt), D = 1.3e-14 m²/s — negligible vs mm lumen |
 

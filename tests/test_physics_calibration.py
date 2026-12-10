@@ -489,3 +489,36 @@ def test_precomputed_dean_frame_matches_direct_formula(twin: DigitalVascularEnv)
     )
     u_dir = dean_secondary_velocity(0.25, seg.local_radii[idx], r_vec, seg.tangents[idx], kappa_vec, 3.3e-6)
     np.testing.assert_allclose(u_pre, u_dir, rtol=1e-12, atol=1e-15)
+
+
+@pytest.mark.parametrize("r_in", [1.0e-3, 4.2e-3])
+def test_patient_trees_share_resting_inflow_regardless_of_inlet_radius(tmp_path, r_in: float) -> None:
+    """A VMR-sourced tree gets 0.25 m/s * pi * (2.25 mm)^2 = 3.976e-6 m^3/s whatever its inlet width."""
+    import json as _json
+
+    nodes = {"root": {"pos": [0, 0, 0], "type": "inlet"}, "tip": {"pos": [0.04, 0, 0], "type": "outlet"}}
+    edge = {
+        "id": "T",
+        "u": "root",
+        "v": "tip",
+        "centerline": [[x, 0.0, 0.0] for x in np.linspace(0.0, 0.04, 41)],
+        "local_radii": [r_in] * 41,
+        "radius": r_in,
+        "has_stenosis": False,
+    }
+    topo = tmp_path / "patient.json"
+    topo.write_text(
+        _json.dumps({"units": "meters", "source": "NIH SimVascular VMR test", "nodes": nodes, "edges": [edge]}),
+        encoding="utf-8",
+    )
+    env = DigitalVascularEnv(tmp_path, topology_path=topo, load_trimesh=False)
+    q_expected = 0.25 * math.pi * 0.00225**2  # hand arithmetic: 3.976e-6 m^3/s
+    assert env.graph.edges["root", "tip"]["flow_rate"] == pytest.approx(q_expected, rel=1e-12)
+    assert env.inlet_mean_speed == pytest.approx(q_expected / (math.pi * r_in**2), rel=1e-12)
+
+
+def test_non_patient_trees_keep_default_inlet_speed(straight_tube_dir) -> None:
+    env = DigitalVascularEnv(straight_tube_dir, load_trimesh=False)
+    assert env.inlet_mean_speed == 0.25
+    # 1 mm tube: Q = 0.25 * pi * 1e-6 m^3/s
+    assert env.graph.edges["root", "tip"]["flow_rate"] == pytest.approx(0.25 * math.pi * 1e-6, rel=1e-12)

@@ -72,12 +72,19 @@ class DigitalVascularEnv:
     """
 
     MMHG_TO_PA = 133.322368
+    # Resting LMCA mean speed of the calibrated procedural tree (README: 250 mm/s, ~240 mL/min).
+    DEFAULT_INLET_MEAN_SPEED = 0.25
+    # Resting left-coronary inflow shared by every patient (VMR) tree: the procedural calibration,
+    # 0.25 m/s through its 2.25 mm inlet radius = 3.98 mL/s. Patient trees used to scale inflow
+    # with their own inlet area, which gave Kawasaki aneurysm inlets (r ~ 4.2 mm) ~14 mL/s and
+    # m/s-scale branch speeds; inflow is set by the myocardial demand, not the ostium width.
+    RESTING_PATIENT_INFLOW_M3S = DEFAULT_INLET_MEAN_SPEED * math.pi * 0.00225**2
 
     def __init__(
         self,
         assets_dir: str | Path,
         blood_viscosity: float = 0.0035,   # Pa*s (3.5 mPa*s)
-        inlet_mean_speed: float = 0.25,   # m/s in root LMCA
+        inlet_mean_speed: float | None = None,   # m/s at the root inlet; None = anatomy default
         inlet_pressure_mmhg: float = 100.0,
         load_trimesh: bool = True,
         anatomy: str = "procedural",
@@ -86,7 +93,6 @@ class DigitalVascularEnv:
         self.assets_dir = Path(assets_dir)
         self.anatomy = anatomy
         self.blood_viscosity = float(blood_viscosity)
-        self.inlet_mean_speed = float(inlet_mean_speed)
         self.inlet_pressure_pa = float(inlet_pressure_mmhg) * self.MMHG_TO_PA
 
         if topology_path is not None:
@@ -104,6 +110,9 @@ class DigitalVascularEnv:
         if not topo_path.exists():
             raise FileNotFoundError(f"Missing vascular topology: {topo_path}")
         self.topology: dict = json.loads(topo_path.read_text(encoding="utf-8"))
+        if inlet_mean_speed is None:
+            inlet_mean_speed = self._default_inlet_mean_speed(self.topology)
+        self.inlet_mean_speed = float(inlet_mean_speed)
 
         self.lumen_mesh: trimesh.Trimesh | None = None
         if load_trimesh and anatomy == "procedural" and topology_path is None and stl_path.exists():
@@ -114,6 +123,15 @@ class DigitalVascularEnv:
         self.graph: nx.DiGraph = nx.DiGraph(units=self.topology.get("units", "meters"))
         self.segments: dict[str, VascularSegment] = {}
         self._build_graph_and_hydraulics()
+
+    @classmethod
+    def _default_inlet_mean_speed(cls, topology: dict) -> float:
+        """Procedural / synthetic trees: 0.25 m/s. Patient (VMR) trees: speed giving the shared resting inflow."""
+        if not str(topology.get("source") or "").startswith("NIH SimVascular VMR"):
+            return cls.DEFAULT_INLET_MEAN_SPEED
+        root_edge = next(e for e in topology["edges"] if e["u"] == "root")
+        r_in = float(root_edge["local_radii"][0])
+        return cls.RESTING_PATIENT_INFLOW_M3S / (math.pi * r_in**2)
 
     def _compute_segment_resistance_profile(
         self, radii: np.ndarray, sub_lengths: np.ndarray
