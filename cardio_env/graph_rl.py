@@ -959,6 +959,23 @@ class MultiAnatomyCardioEnv(gym.Env):
         self._last_obs: np.ndarray | None = None
         self._last_info: dict[str, Any] = {}
 
+    def anatomy_env(self, anatomy: str) -> CardioNavEnv:
+        """The underlying single-anatomy CardioNavEnv for `anatomy`."""
+        return self._envs[anatomy]
+
+    def target_pool(self, anatomy: str) -> tuple[str, ...]:
+        """
+        Outlets a training episode may target on `anatomy`.
+
+        The procedural tree keeps its five named distal targets; patient trees use every distal
+        outlet of their own topology (they reuse procedural tip names but may lack some, e.g.
+        `om1_tip`, or add others, e.g. `d3_tip`).
+        """
+        env = self._envs[anatomy]
+        if anatomy == "procedural":
+            return tuple(env.DISTAL_TARGETS)
+        return tuple(sorted(env.digital_env.outlet_nodes))
+
     def _sample_shift(self) -> DistributionShiftConfig:
         from cardio_env.gym_env import DistributionShiftConfig
 
@@ -995,7 +1012,8 @@ class MultiAnatomyCardioEnv(gym.Env):
             else seed
         )
         if "target_tip" not in opts:
-            opts["target_tip"] = str(env.DISTAL_TARGETS[int(self._rng.integers(0, len(env.DISTAL_TARGETS)))])
+            pool = self.target_pool(anat)
+            opts["target_tip"] = str(pool[int(self._rng.integers(0, len(pool)))])
         if "shift_cfg" not in opts:
             opts["shift_cfg"] = self._sample_shift()
 

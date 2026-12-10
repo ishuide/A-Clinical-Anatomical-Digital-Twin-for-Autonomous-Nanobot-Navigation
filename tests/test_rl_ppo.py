@@ -428,3 +428,27 @@ def test_multi_anatomy_cardio_env_samples_and_rolls_out(residual_base: str | Non
         assert np.isfinite(rew)
         steps += 1
     assert steps >= 1
+
+
+def test_multi_anatomy_targets_follow_each_tree_outlets() -> None:
+    """Patient trees must sample their own outlets: 0147 has no d2_tip, 0073 adds d3_tip."""
+    from cardio_env.graph_rl import MultiAnatomyCardioEnv
+
+    # Oracle: outlet tip names read by hand from exported_assets/vmr_cohort/*.json.
+    expected = {
+        "procedural": {"lad_dist_tip", "d1_tip", "d2_tip", "lcx_dist_tip", "om1_tip"},
+        "0073_H_CORO_H": {"d1_tip", "d2_tip", "d3_tip", "lad_dist_tip", "lcx_dist_tip", "om1_tip"},
+        "0147_H_CORO_SVGD": {"d1_tip", "lad_dist_tip", "lcx_dist_tip", "om1_b1_tip", "om1_tip"},
+    }
+    env = MultiAnatomyCardioEnv(anatomies=tuple(expected), frame_invariant=True, worker_seed=7)
+    for anat, tips in expected.items():
+        assert set(env.target_pool(anat)) == tips
+
+    seen: dict[str, set[str]] = {a: set() for a in expected}
+    for _ in range(90):
+        _, info = env.reset()
+        seen[info["anatomy"]].add(str(info["target_tip"]))
+    for anat, tips in expected.items():
+        assert seen[anat] <= tips
+    # Every outlet of the 6-outlet tree is reachable within 90 draws (each tree ~30 draws).
+    assert seen["0073_H_CORO_H"] == expected["0073_H_CORO_H"]
