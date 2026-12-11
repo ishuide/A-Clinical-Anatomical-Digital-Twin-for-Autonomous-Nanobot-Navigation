@@ -125,6 +125,21 @@ queries to the robot physics, the Gym environment and the planners.
   JSON's `units` field and in this document.
 - STL and OBJ are tracked with Git LFS (`.gitattributes`); generated VTP and PNG files are ignored.
 
+## 4a. End-to-end run (11 Dec 2026)
+
+The full route was re-run from scratch in a separate folder, so the tracked files were not touched:
+
+| Step | Result |
+|---|---|
+| Blender 5.3.0 export (`--background --factory-startup`) | Finished in 4 s; Murray errors 2.8 / 4.5 / 5.3 / 4.2 % at the four bifurcations |
+| Compare with the committed files (SHA-256) | `coronary_topology.json`, `coronary_lumen.stl`, `coronary_lumen.obj`, `heart_myocardium.stl` all **bit-identical** |
+| `smoke_python_verify.py` | Pass: 10 nodes, 9 edges, DAG; STL watertight, 1 body, 136,372 faces; containment correct; VTP written (1,918,620 B) |
+| Simulation on the fresh geometry | 100 episodes (Passive Drift and Graph-Guided × 5 outlets × seeds 1000–1004 × Resting and Balloon 2 %) gave **identical outcomes and trajectories** to the same 100 episodes on the committed geometry |
+
+This shows that the export is deterministic and that the committed assets are exactly what the
+script produces. The 100 episodes check the pipeline only; benchmark numbers come from
+`results/phase4_benchmark.md`.
+
 ## 5. The second route: patient trees without Blender
 
 The 9 patient trees (SimVascular Vascular Model Repository) skip Blender completely.
