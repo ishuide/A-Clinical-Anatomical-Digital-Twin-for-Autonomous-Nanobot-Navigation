@@ -90,7 +90,7 @@ def _sphere(name: str, loc, radius: float, mat) -> bpy.types.Object:
     return ob
 
 
-def _text(body: str, cam, x: float, y: float, size: float, mat) -> None:
+def _text(body: str, cam, x: float, y: float, size: float, mat) -> bpy.types.Object:
     cu = bpy.data.curves.new("Label", "FONT")
     cu.body = body
     cu.size = size
@@ -99,6 +99,7 @@ def _text(body: str, cam, x: float, y: float, size: float, mat) -> None:
     bpy.context.collection.objects.link(ob)
     ob.parent = cam
     ob.location = (x, y, -10.0)  # in front of the camera, facing it
+    return ob
 
 
 def build(d: dict) -> None:
