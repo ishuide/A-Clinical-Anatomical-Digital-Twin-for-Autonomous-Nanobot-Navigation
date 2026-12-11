@@ -208,4 +208,5 @@ def main() -> None:
         bpy.app.timers.register(_start_viewport, first_interval=1.0)
 
 
-main()
+if __name__ == "__main__":
+    main()

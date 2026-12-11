@@ -35,3 +35,4 @@ data/raw_vmr/
 
 # Per-tree resume cache for scripts/benchmark_vmr_cohort.py
 results/.vmr_cohort_cache/
+results/animations/full_heart_scene.blend
