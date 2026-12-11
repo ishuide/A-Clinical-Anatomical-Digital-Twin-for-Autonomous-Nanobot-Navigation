@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import textwrap
 import time
 from pathlib import Path
 
@@ -33,6 +34,35 @@ SEED = EVAL_SEEDS[0]
 
 OUTCOME_COLORS = {"success": "#22c55e", "wrong_outlet": "#f97316", "exited_inlet": "#a855f7", "timeout": "#94a3b8"}
 OUTCOME_SHORT = {"success": "ok", "wrong_outlet": "wrong", "exited_inlet": "exit", "timeout": "t/o"}
+
+
+# ----------------------------------------------------------------------------- captions
+def _caption_png(path: Path, title: str, caption: str) -> None:
+    """Re-save `path` with a title above and a plain-language reading guide below the image."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    img = plt.imread(path)
+    dpi = 150
+    w_in = img.shape[1] / dpi
+    img_h_in = img.shape[0] / dpi
+    chars = max(60, int(w_in * 10.5))  # ~10.5 characters per inch at 11 pt
+    lines = [ln for para in caption.split("\n") for ln in (textwrap.wrap(para, chars) or [""])]
+    title_in, line_in, pad_in = 0.55, 0.21, 0.25
+    cap_in = len(lines) * line_in + 2 * pad_in
+    total = title_in + img_h_in + cap_in
+    fig = plt.figure(figsize=(w_in, total), dpi=dpi)
+    fig.text(0.5, 1.0 - 0.5 * title_in / total, title, ha="center", va="center", fontsize=15, weight="bold")
+    ax = fig.add_axes((0.0, cap_in / total, 1.0, img_h_in / total))
+    ax.imshow(img)
+    ax.axis("off")
+    fig.add_artist(plt.Line2D([0.02, 0.98], [cap_in / total, cap_in / total], color="#cbd5e1", lw=1))
+    fig.text(0.02, (cap_in - pad_in) / total, "\n".join(lines), ha="left", va="top", fontsize=11,
+             color="#1e293b", linespacing=1.35)
+    fig.savefig(path, dpi=dpi, facecolor="white")
+    plt.close(fig)
 
 
 # ----------------------------------------------------------------------------- 3D helpers
@@ -114,6 +144,22 @@ def render_cohort_gallery(manifest: dict) -> Path:
     out = OUT / "vmr_cohort_gallery.png"
     plotter.screenshot(str(out))
     plotter.close()
+    _caption_png(
+        out,
+        "The 9 patient coronary trees, with Graph-Guided robot paths to every outlet",
+        "What it shows: each panel is one real patient's left coronary tree from the SimVascular "
+        "Vascular Model Repository, drawn as see-through tubes at the measured lumen radius. A 5 um "
+        "robot is released at the inlet (the wide end) with blood flow cut to 2% of rest, as during "
+        "balloon occlusion, and the Graph-Guided planner steers it toward each black outlet dot in "
+        "turn: one run per outlet, all with seed 1000.\n"
+        "How to read it: line colour is the result of that run (green = reached the target outlet, "
+        "orange = ended in a different outlet, grey = still inside at the 30 s limit, purple = "
+        "washed back out of the inlet). Where several runs share a vessel their lines overlap. "
+        "'train' trees were used to train the multi-anatomy RL policy (task 5); 'eval' trees (0066, "
+        "0076) were held out from all training. "
+        "These are single example runs per outlet; success rates over 20 seeds are in "
+        "vmr_cohort_success.png.",
+    )
     return out
 
 
@@ -139,6 +185,7 @@ def render_heldout_paths(model_id: str) -> Path:
     plotter = pv.Plotter(shape=(rows, cols), off_screen=True, window_size=(800 * cols, 800 * rows), border=False)
     tree = _tree_mesh(env)
     cam = _camera(env)
+    all_timeout = 0
     for k, tip in enumerate(tips):
         plotter.subplot(k // cols, k % cols)
         _setup(plotter)
@@ -151,6 +198,7 @@ def render_heldout_paths(model_id: str) -> Path:
             lines.append(f"{name}: {OUTCOME_SHORT[r.outcome]}")
         plotter.add_points(_outlet_pos(env, tip)[None], color="#facc15", point_size=18, render_points_as_spheres=True)
         plotter.add_text(f"target {tip}\n" + "\n".join(lines), font_size=10, color="black", position="upper_left")
+        all_timeout += all(ln.endswith(": t/o") for ln in lines[1:])
         _frame(plotter, cam)
         print(f"[heldout] {model_id} {tip}: " + "; ".join(lines), flush=True)
     plotter.subplot(rows - 1, cols - 1)
@@ -162,6 +210,26 @@ def render_heldout_paths(model_id: str) -> Path:
     out = OUT / f"heldout_paths_{model_id}.png"
     plotter.screenshot(str(out))
     plotter.close()
+    note = (
+        f"In this figure, for {all_timeout} of {len(tips)} targets all three steering controllers "
+        "followed the same vessel and timed out without entering the target's branch."
+        if all_timeout
+        else "Where the coloured bands split, the controllers chose different branches."
+    )
+    _caption_png(
+        out,
+        f"Held-out patient {model_id}: four controllers side by side, one panel per target outlet",
+        "What it shows: this tree was never used to train any RL policy. Each panel picks one "
+        "outlet as the target (yellow sphere) and replays four controllers from the same release "
+        "point, seed 1000 and 2% (balloon) flow, so differences come only from the controller: "
+        "Passive Drift (no steering, the baseline), Graph-Guided (steers the robot into the "
+        "streamlines that lead to the target), Residual PPO (Graph-Guided plus a learned "
+        "correction, trained on the procedural tree only) and the multi-anatomy residual PPO "
+        "(trained on the 7 training patients).\n"
+        "How to read it: paths are drawn widest first (grey, blue, green, pink), so where controllers "
+        "took the same route you see nested coloured bands. Panel text gives each result: ok = reached "
+        f"the target, wrong = ended in another outlet, t/o = still inside at 30 s, exit = left via the inlet. {note}",
+    )
     return out
 
 
@@ -197,13 +265,26 @@ def chart_cohort_success() -> Path:
     ax.set_xticks(x, [f"{m}\n{d} ({s})" for m, s, d, _ in rows], fontsize=8)
     ax.set_ylabel("Success % (Wilson 95% CI, n_eff = 20 seeds)")
     ax.set_ylim(0, 100)
-    ax.set_title("VMR cohort, Balloon (2%) flow: success per patient tree (eval = held-out)")
     ax.legend(fontsize=8, ncols=len(names), loc="upper right")
     ax.grid(axis="y", alpha=0.3)
     fig.tight_layout()
     out = OUT / "vmr_cohort_success.png"
     fig.savefig(out)
     plt.close(fig)
+    _caption_png(
+        out,
+        "How often each controller reaches its target, per patient (balloon flow)",
+        "What it shows: for each of the 9 patient trees, the share of runs that reached the target "
+        "outlet with flow at 2% of rest. Every outlet was targeted with 20 evaluation seeds. Passive "
+        "Drift (no steering) is the baseline; Graph-Guided is the streamline-selection planner; "
+        "Residual GNN+PPO and BC+PPO are RL policies trained only on the procedural tree, so every "
+        "patient here is new to them.\n"
+        "How to read it: whiskers are Wilson 95% confidence intervals counted over the 20 seeds, so "
+        "they are wide; bars whose whiskers overlap are not reliably different. Graph-Guided and the "
+        "residual policy are nearly identical on every tree and above Passive Drift on all 9 (pooled "
+        "over the cohort: +36.6 points, 95% CI +34.7 to +38.6); BC+PPO stays close to Passive Drift. "
+        "'eval' marks the two patients held out from all RL training. Source: results/vmr_cohort_benchmark.md.",
+    )
     return out
 
 
@@ -227,13 +308,23 @@ def chart_phase7() -> tuple[Path, Path]:
     ax.set_xlabel("Environment steps (millions)")
     ax.set_ylabel("Tuning success % (80 episodes, TUNING_SEEDS)")
     ax.set_ylim(40, 80)
-    ax.set_title("Task 5 learning curve: flat, level with Graph-Guided")
     ax.legend()
     ax.grid(alpha=0.3)
     fig.tight_layout()
     curve = OUT / "phase7_learning_curve.png"
     fig.savefig(curve)
     plt.close(fig)
+    _caption_png(
+        curve,
+        "Task 5 training: success did not improve with more training",
+        "What it shows: the SE(3)-invariant multi-anatomy residual PPO policy, checked at points "
+        "during 1.5 million training steps. Each point is its success on the same 80 tuning runs "
+        "(TUNING_SEEDS across the 8 training trees, balloon flow). The dashed line is Graph-Guided "
+        "on those same 80 runs; the policy adds learned corrections on top of Graph-Guided.\n"
+        "How to read it: a rising line would mean the corrections help. The line stays on the "
+        "dashed level (one run = 1.25 points), so training found nothing better than Graph-Guided "
+        "alone. Source: results/phase7_invariant_multi_anatomy_ppo.md.",
+    )
 
     pat = re.compile(r"- \*\*(.+?) \| (.+?)\*\* vs Passive Drift: `.+?` \| vs Graph-Guided: `([+-][\d.]+) pp \[([+-][\d.]+), ([+-][\d.]+)\]`")
     diffs = [(m.group(1), m.group(2), *(float(m.group(i)) for i in (3, 4, 5))) for m in pat.finditer(text)]
@@ -245,12 +336,23 @@ def chart_phase7() -> tuple[Path, Path]:
     ax.set_yticks(range(len(diffs)), [f"{n}\n{s}" for s, n, *_ in diffs], fontsize=8)
     ax.invert_yaxis()
     ax.set_xlabel("Success difference vs Graph-Guided, pp (paired Student-t 95% CI, 20 seeds)")
-    ax.set_title("Held-out patients 0066 + 0076: no RL policy beats Graph-Guided")
     ax.grid(axis="x", alpha=0.3)
     fig.tight_layout()
     forest = OUT / "phase7_vs_graph_guided.png"
     fig.savefig(forest)
     plt.close(fig)
+    _caption_png(
+        forest,
+        "RL policies compared with Graph-Guided on unseen patients",
+        "What it shows: each row is one RL policy's success rate minus Graph-Guided's, on the two "
+        "held-out patients (0066, 0076). Both controllers ran the same seeds and targets, so the "
+        "difference is paired run by run. '+ CBF' adds the control-barrier safety filter; "
+        "'Balloon + shifts' also varies heart rate, viscosity, actuation strength and sensor noise.\n"
+        "How to read it: the dot is the average difference in percentage points and the bar its 95% "
+        "confidence interval over 20 seeds. Right of 0 = better than Graph-Guided, left = worse. "
+        "Red rows are reliably worse (the whole bar is below 0); grey rows cross 0, so no "
+        "difference was detected. No row is reliably better.",
+    )
     return curve, forest
 
 
