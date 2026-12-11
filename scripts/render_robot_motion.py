@@ -7,7 +7,8 @@ the same point. The robot (5 um radius) is invisible at vessel scale, so it is d
 
 Usage:
     .venv\\Scripts\\python.exe scripts/render_robot_motion.py
-Writes results/animations/robot_motion_<model>_<target>.gif and .html.
+Writes results/animations/robot_motion_<model>_<target>.gif, .html and .json (the run data that
+scripts/blender_robot_scene.py turns into a Blender scene).
 """
 
 from __future__ import annotations
@@ -127,7 +128,9 @@ def render_gif(env, runs: list[dict], model_id: str, target: str, path: Path, n_
 
 
 # ----------------------------------------------------------------------------- HTML
-def write_html(env, runs: list[dict], model_id: str, target: str, path: Path, step_s: float = 0.1) -> None:
+def scene_data(env, runs: list[dict], model_id: str, target: str, step_s: float = 0.1) -> dict:
+    """Tree, outlets and sampled tracks in mm, rotated so the default view (+Z towards the viewer, +Y up)
+    matches the static figures. Shared by the HTML viewer and the Blender scene."""
     fig = _figures_module()
     pts = np.vstack([s.centerline for s in env.digital_env.segments.values()])
     center = 0.5 * (pts.min(axis=0) + pts.max(axis=0))
@@ -159,6 +162,11 @@ def write_html(env, runs: list[dict], model_id: str, target: str, path: Path, st
         "outlets": {n: to_mm(fig._outlet_pos(env, n)) for n in sorted(env.digital_env.outlet_nodes)},
         "vessels": vessels, "tracks": tracks,
     }
+    return data
+
+
+def write_html(env, runs: list[dict], model_id: str, target: str, path: Path) -> None:
+    data = scene_data(env, runs, model_id, target)
     html = _HTML.replace("__DATA__", json.dumps(data, separators=(",", ":")))
     html = html.replace("__TITLE__", f"Microrobot runs in patient {model_id}, target {target}")
     path.write_text(html, encoding="utf-8")
@@ -329,8 +337,10 @@ def main() -> None:
     env, runs = simulate(args.model, args.target)
     stem = OUT / f"robot_motion_{args.model}_{args.target}"
     write_html(env, runs, args.model, args.target, stem.with_suffix(".html"))
+    stem.with_suffix(".json").write_text(  # input for scripts/blender_robot_scene.py
+        json.dumps(scene_data(env, runs, args.model, args.target), separators=(",", ":")), encoding="utf-8")
     render_gif(env, runs, args.model, args.target, stem.with_suffix(".gif"))
-    for p in (stem.with_suffix(".html"), stem.with_suffix(".gif")):
+    for p in (stem.with_suffix(".html"), stem.with_suffix(".gif"), stem.with_suffix(".json")):
         print(f"wrote {p.relative_to(ROOT)} ({p.stat().st_size / 1e6:.2f} MB)")
 
 
