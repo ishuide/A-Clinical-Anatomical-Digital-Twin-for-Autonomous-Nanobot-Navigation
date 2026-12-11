@@ -28,11 +28,15 @@ One task per commit.
 `cardio-env-2` and GitHub `main` (older project, paper, UQ section) share no history. Wait for
 the user to choose between making `cardio-env-2` the default branch and merging into `main`.
 
-## 4. Evaluate the rest of the VMR cohort
-- Benchmark classical planners (and the existing RL checkpoints, zero-shot) on every tree in
-  `exported_assets/vmr_cohort/manifest.json`, not only `0066`.
-- Report per-patient and pooled success with seed-level Wilson CIs; note outlet counts and
-  disease category (H / KD / CAD / SVGD) per tree.
+## 4. Evaluate the rest of the VMR cohort (DONE)
+- `results/vmr_cohort_benchmark.md` (all 9 trees, EVAL_SEEDS, Kaggle CPU, 264.9 min). Pooled
+  Balloon (2%): Graph-Guided 50.3% [30.2, 70.3] vs Passive 13.7% (+36.6 pp [+34.7, +38.6]);
+  zero-shot Residual GNN+PPO +0.2 pp [-0.7, +1.1] vs Graph-Guided; BC+PPO -34.8 pp.
+- Fixed first: stray `0075` centreline contour (importer), patient inflow fixed at 3.98 mL/s
+  instead of scaling with inlet width (crashed `0070`, inflated Kawasaki trees). 0066 rerun:
+  `results/patient_vmr_benchmark.md`.
+- Known limits: `0068` (KD, wide aneurysm, low speed) times out often; `0076` has the smallest
+  inlet (1.13 mm) and the lowest Graph-Guided success (21.7%); not investigated further.
 
 ## 5. Train on the SE(3)-invariant, multi-anatomy setup
 - Train PPO (residual on Graph-Guided) with `InvariantVascularGraphObsWrapper` in
