@@ -452,3 +452,24 @@ def test_multi_anatomy_targets_follow_each_tree_outlets() -> None:
         assert seen[anat] <= tips
     # Every outlet of the 6-outlet tree is reachable within 90 draws (each tree ~30 draws).
     assert seen["0073_H_CORO_H"] == expected["0073_H_CORO_H"]
+
+
+def test_gnn_checkpoint_with_numpy_metadata_reloads(tmp_path: Path) -> None:
+    """np.float64 metadata (from np.mean) must survive torch.load(weights_only=True)."""
+    from cardio_env.graph_rl import (
+        GNNPPOConfig,
+        build_gnn_actor_critic,
+        load_gnn_ppo_checkpoint,
+        save_gnn_ppo_checkpoint,
+    )
+
+    cfg = GNNPPOConfig()
+    path = save_gnn_ppo_checkpoint(
+        tmp_path / "m.pt",
+        build_gnn_actor_critic(cfg),
+        cfg,
+        metadata={"tune_pct": np.float64(61.25), "curve": [{"step": np.int64(2048)}]},
+    )
+    _, _, meta = load_gnn_ppo_checkpoint(path)
+    assert meta["tune_pct"] == 61.25 and type(meta["tune_pct"]) is float
+    assert meta["curve"] == [{"step": 2048}]

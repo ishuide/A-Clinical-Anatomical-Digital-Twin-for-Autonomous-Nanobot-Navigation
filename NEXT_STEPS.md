@@ -38,12 +38,12 @@ the user to choose between making `cardio-env-2` the default branch and merging 
 - Known limits: `0068` (KD, wide aneurysm, low speed) times out often; `0076` has the smallest
   inlet (1.13 mm) and the lowest Graph-Guided success (21.7%); not investigated further.
 
-## 5. Train on the SE(3)-invariant, multi-anatomy setup
-- Train PPO (residual on Graph-Guided) with `InvariantVascularGraphObsWrapper` in
-  `MultiAnatomyCardioEnv` on `TRAIN_SEEDS` and `PATIENT_TRAIN_MODELS` only; select checkpoints on
-  `TUNING_SEEDS`; evaluate on held-out patients and `EVAL_SEEDS`.
-- Log a learning curve with more than two points; report compute and wall time.
-- If it does not beat Graph-Guided, say so.
+## 5. Train on the SE(3)-invariant, multi-anatomy setup (DONE, negative result)
+- `results/phase7_invariant_multi_anatomy_ppo.md`: 1.536 M steps, 106.8 min on Kaggle CPU;
+  learning curve flat (tuning success 60.0-62.5% vs Graph-Guided 61.3% on the same 80 episodes).
+- Held-out 0066 + 0076, Balloon (2%): 34.2% [17.5, 55.9] vs Graph-Guided 40.4% [22.2, 61.7],
+  paired -6.2 pp [-9.3, -3.2] (worse). Balloon + shifts: -2.1 pp [-4.9, +0.7]. It does not
+  beat Graph-Guided; the procedural zero-shot residual stays level (+0.4 pp [-1.6, +2.4]).
 
 ## 6. Make the mutation-testing claim reproducible (DONE)
 - `scripts/mutation_check.py` + `results/mutation_check.md`: 24 / 36 injected bugs caught (the

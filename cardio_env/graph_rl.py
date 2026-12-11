@@ -631,6 +631,16 @@ def build_gnn_actor_critic(cfg: GNNPPOConfig, actor_init_std: float = 0.01) -> A
     return GNNActorCritic()
 
 
+def _plain_metadata(meta: dict[str, Any]) -> dict[str, Any]:
+    """
+    Convert metadata to plain Python types. NumPy scalars (e.g. from np.mean) pickle as numpy
+    globals, which `torch.load(weights_only=True)` refuses, so the checkpoint could not be reloaded.
+    """
+    import json
+
+    return json.loads(json.dumps(meta, default=lambda o: o.item() if hasattr(o, "item") else str(o)))
+
+
 def save_gnn_ppo_checkpoint(
     path: str | Path,
     model: Any,
@@ -645,7 +655,7 @@ def save_gnn_ppo_checkpoint(
     payload = {
         "state_dict": {k: v.detach().cpu() for k, v in model.state_dict().items()},
         "config": asdict(cfg),
-        "metadata": metadata or {},
+        "metadata": _plain_metadata(metadata or {}),
     }
     torch.save(payload, out)
     return out
