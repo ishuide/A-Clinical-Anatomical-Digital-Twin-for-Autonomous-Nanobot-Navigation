@@ -168,9 +168,14 @@ terminal Murray scaling, the contact penalty and the residual sign) mark unteste
   `13–21%`, whereas `BC+PPO (GNN)` reaches `80.0% [58.4, 91.9]` (`79.0%` contact-free,
   `0.00%` contact) and `Residual GNN+PPO` reaches `80.0% [58.4, 91.9]` (`68.0%` contact-free;
   `70.0%` under `Balloon + shifts`). Zero-shot transfer to the unseen 6-outlet VMR patient
-  tree yields `46.7% [27.2, 67.2]` (`Balloon 2%`) and `33.3% [16.9, 55.1]` (`Balloon + shifts`)
-  for `Residual GNN+PPO` (vs. `45.8%` / `32.5%` `Graph-Guided`), while standalone `BC+PPO (GNN)`
-  drops to `16.7% [6.1, 37.9]` (`Balloon 2%`).
+  tree yields `60.8% [39.4, 78.8]` (`Balloon 2%`) and `40.0% [21.9, 61.3]` (`Balloon + shifts`)
+  for `Residual GNN+PPO` (vs. `59.2%` / `38.3%` `Graph-Guided`), while standalone `BC+PPO (GNN)`
+  drops to `23.3% [10.1, 45.1]` (`Balloon 2%`). No RL policy beats streamline selection
+  (`Graph-Guided`) on success, on the procedural tree, the 9-patient cohort
+  (`results/vmr_cohort_benchmark.md`) or held-out patients; the residual policy only raises
+  contact-free success on the procedural tree (`59.0%` -> `68.0%`, overlapping CIs), and the
+  multi-anatomy SE(3)-invariant residual policy is worse on held-out patients
+  (`-6.2 pp [-9.3, -3.2]`, `results/phase7_invariant_multi_anatomy_ppo.md`).
 
 ## Layout
 

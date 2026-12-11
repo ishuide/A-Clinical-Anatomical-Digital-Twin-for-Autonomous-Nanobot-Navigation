@@ -50,6 +50,11 @@ the user to choose between making `cardio-env-2` the default branch and merging 
   earlier "35 / 35" had no script and is not reproduced). README reworded to the measured number.
 - Follow-up: add oracle tests for the 12 survivors listed in the report.
 
-## 7. README RL summary
-- Add one plain sentence to the RL paragraph: no RL policy beats streamline selection on
-  success; the residual policy only raises contact-free success (59% -> 68%, overlapping CIs).
+## 7. README RL summary (DONE)
+- README RL paragraph now states that no RL policy beats streamline selection on success, with
+  the contact-free gain (59.0% -> 68.0%, overlapping CIs), and quotes the post-inflow-fix 0066
+  numbers.
+
+## Follow-ups
+- Add oracle tests for the 12 mutation-check survivors (`results/mutation_check.md`).
+- Check `0076_H_CORO_CAD` inlet (1.13 mm, smallest in the cohort) against its raw segmentation.
