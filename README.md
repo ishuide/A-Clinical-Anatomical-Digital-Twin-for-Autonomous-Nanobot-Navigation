@@ -140,8 +140,11 @@ Expected values in `tests/` come from independent oracles, never from running th
 - synthetic geometries with exact answers: straight, tapered and Y-bifurcation tubes
 
 Planner claims are asserted with non-overlapping confidence intervals over many episodes,
-never on a single tuned seed. A mutation check injected 35 bugs into the physics, geometry,
-CBF, planner, environment and statistics code, and the suite caught all 35.
+never on a single tuned seed. `scripts/mutation_check.py` injects 36 listed bugs into the
+physics, hydraulics, geometry, CBF, planner, environment, statistics, RL and importer code and
+runs the suite against each; it catches 24 of 36 (`results/mutation_check.md`). The 12 survivors
+(including force clipping, Brownian amplitude, the sub-step cap, the Poiseuille prefactor and
+terminal Murray scaling, the contact penalty and the residual sign) mark untested behaviour.
 
 ## Known limitations
 

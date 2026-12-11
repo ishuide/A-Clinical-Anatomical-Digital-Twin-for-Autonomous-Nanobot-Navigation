@@ -45,9 +45,10 @@ the user to choose between making `cardio-env-2` the default branch and merging 
 - Log a learning curve with more than two points; report compute and wall time.
 - If it does not beat Graph-Guided, say so.
 
-## 6. Make the mutation-testing claim reproducible
-- README states 35/35 injected bugs were caught, but no script is in the repo. Add
-  `scripts/mutation_check.py` (or document the tool used) and its output, or reword the claim.
+## 6. Make the mutation-testing claim reproducible (DONE)
+- `scripts/mutation_check.py` + `results/mutation_check.md`: 24 / 36 injected bugs caught (the
+  earlier "35 / 35" had no script and is not reproduced). README reworded to the measured number.
+- Follow-up: add oracle tests for the 12 survivors listed in the report.
 
 ## 7. README RL summary
 - Add one plain sentence to the RL paragraph: no RL policy beats streamline selection on
