@@ -30,9 +30,9 @@ STEADY = HemodynamicConfig(pulsatility=0.0)  # w(t) == 1 so flow is time-indepen
 # ----------------------------------------------------------------------------- actuation scale
 def test_magnetic_force_hand_arithmetic() -> None:
     # V = 4/3 pi (5e-6)^3 = 5.235988e-16 m^3; F = 0.5 * V * 4.8e5 A/m * 2 T/m = 2.513274e-10 N
-    assert magnetic_gradient_force(5e-6, 4.8e5, 0.5, 2.0) == pytest.approx(2.513274e-10, rel=1e-6)
+    assert magnetic_gradient_force(5e-6, 4.8e5, 0.5, 2.0) == pytest.approx(2.513274e-10, rel=1e-6, abs=0.0)
     # Volume scaling: doubling the radius multiplies the force by 2^3 = 8
-    assert magnetic_gradient_force(1e-5, 4.8e5, 0.5, 2.0) == pytest.approx(8 * 2.513274e-10, rel=1e-6)
+    assert magnetic_gradient_force(1e-5, 4.8e5, 0.5, 2.0) == pytest.approx(8 * 2.513274e-10, rel=1e-6, abs=0.0)
     assert magnetic_gradient_force(5e-6, 4.8e5, 0.5, 0.0) == 0.0
 
 
@@ -161,7 +161,7 @@ def test_flow_scale_scales_every_branch_linearly(twin: DigitalVascularEnv) -> No
     env.set_hydraulics(inlet_mean_speed=0.02 * env.inlet_mean_speed)
     # Linear Poiseuille network: Q and delta-P scale with the inlet flow, splits do not change
     for k, s in env.segments.items():
-        assert s.flow_rate == pytest.approx(0.02 * q_rest[k], rel=1e-12)
+        assert s.flow_rate == pytest.approx(0.02 * q_rest[k], rel=1e-12, abs=0.0)
         assert s.p_start_pa - s.p_end_pa == pytest.approx(0.02 * dp_rest[k], rel=1e-9)
     with pytest.raises(ValueError):
         env.set_hydraulics(inlet_mean_speed=0.0)
@@ -513,7 +513,7 @@ def test_patient_trees_share_resting_inflow_regardless_of_inlet_radius(tmp_path,
     )
     env = DigitalVascularEnv(tmp_path, topology_path=topo, load_trimesh=False)
     q_expected = 0.25 * math.pi * 0.00225**2  # hand arithmetic: 3.976e-6 m^3/s
-    assert env.graph.edges["root", "tip"]["flow_rate"] == pytest.approx(q_expected, rel=1e-12)
+    assert env.graph.edges["root", "tip"]["flow_rate"] == pytest.approx(q_expected, rel=1e-12, abs=0.0)
     assert env.inlet_mean_speed == pytest.approx(q_expected / (math.pi * r_in**2), rel=1e-12)
 
 
@@ -521,4 +521,4 @@ def test_non_patient_trees_keep_default_inlet_speed(straight_tube_dir) -> None:
     env = DigitalVascularEnv(straight_tube_dir, load_trimesh=False)
     assert env.inlet_mean_speed == 0.25
     # 1 mm tube: Q = 0.25 * pi * 1e-6 m^3/s
-    assert env.graph.edges["root", "tip"]["flow_rate"] == pytest.approx(0.25 * math.pi * 1e-6, rel=1e-12)
+    assert env.graph.edges["root", "tip"]["flow_rate"] == pytest.approx(0.25 * math.pi * 1e-6, rel=1e-12, abs=0.0)

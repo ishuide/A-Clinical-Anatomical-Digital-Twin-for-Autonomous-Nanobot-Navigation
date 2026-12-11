@@ -48,7 +48,9 @@ the user to choose between making `cardio-env-2` the default branch and merging 
 ## 6. Make the mutation-testing claim reproducible (DONE)
 - `scripts/mutation_check.py` + `results/mutation_check.md`: 24 / 36 injected bugs caught (the
   earlier "35 / 35" had no script and is not reproduced). README reworded to the measured number.
-- Follow-up: add oracle tests for the 12 survivors listed in the report.
+- Follow-up done: `tests/test_regression_oracles.py` covers the 12 survivors; the check now
+  catches 36 / 36. One new test first passed vacuously (`pytest.approx` adds abs=1e-12, larger
+  than a 2.6e-14 m^2 variance); tiny-valued approx checks now pass `abs=0.0`.
 
 ## 7. README RL summary (DONE)
 - README RL paragraph now states that no RL policy beats streamline selection on success, with
@@ -56,5 +58,4 @@ the user to choose between making `cardio-env-2` the default branch and merging 
   numbers.
 
 ## Follow-ups
-- Add oracle tests for the 12 mutation-check survivors (`results/mutation_check.md`).
 - Check `0076_H_CORO_CAD` inlet (1.13 mm, smallest in the cohort) against its raw segmentation.

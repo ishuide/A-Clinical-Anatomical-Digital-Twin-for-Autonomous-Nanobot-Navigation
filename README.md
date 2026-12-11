@@ -142,9 +142,8 @@ Expected values in `tests/` come from independent oracles, never from running th
 Planner claims are asserted with non-overlapping confidence intervals over many episodes,
 never on a single tuned seed. `scripts/mutation_check.py` injects 36 listed bugs into the
 physics, hydraulics, geometry, CBF, planner, environment, statistics, RL and importer code and
-runs the suite against each; it catches 24 of 36 (`results/mutation_check.md`). The 12 survivors
-(including force clipping, Brownian amplitude, the sub-step cap, the Poiseuille prefactor and
-terminal Murray scaling, the contact penalty and the residual sign) mark untested behaviour.
+runs the suite against each; it catches all 36 (`results/mutation_check.md`). The first run
+caught 24; `tests/test_regression_oracles.py` adds oracle tests for the 12 that got through.
 
 ## Known limitations
 

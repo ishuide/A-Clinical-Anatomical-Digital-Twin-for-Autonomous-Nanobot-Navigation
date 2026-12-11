@@ -119,11 +119,11 @@ def test_observation_is_normalised(nav_env: CardioNavEnv) -> None:
 def test_shift_cfg_applies_and_is_not_sticky(nav_env: CardioNavEnv) -> None:
     rest_q = nav_env.digital_env.segments["LMCA"].flow_rate
     nav_env.reset(seed=1, options={"shift_cfg": DistributionShiftConfig(flow_scale=0.1, viscosity_scale=1.5)})
-    assert nav_env.digital_env.segments["LMCA"].flow_rate == pytest.approx(0.1 * rest_q, rel=1e-12)
+    assert nav_env.digital_env.segments["LMCA"].flow_rate == pytest.approx(0.1 * rest_q, rel=1e-12, abs=0.0)
     assert nav_env.digital_env.blood_viscosity == pytest.approx(0.0035 * 1.5)
     nav_env.reset(seed=2)
     assert nav_env.shift_cfg == nav_env.default_shift_cfg
-    assert nav_env.digital_env.segments["LMCA"].flow_rate == pytest.approx(rest_q, rel=1e-12)
+    assert nav_env.digital_env.segments["LMCA"].flow_rate == pytest.approx(rest_q, rel=1e-12, abs=0.0)
 
 
 def test_invalid_inputs_raise(nav_env: CardioNavEnv) -> None:
