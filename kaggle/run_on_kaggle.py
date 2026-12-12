@@ -5,7 +5,9 @@ The repository snapshot is attached as a private Kaggle dataset. This script fin
 /kaggle/input, copies it to /kaggle/working/repo, installs it, runs one job and copies the
 reports, caches and checkpoints to /kaggle/working/out (the kernel's downloadable output).
 
-Usage inside a kernel: set JOB below (or env CARDIO_JOB) to "cohort" or "train".
+Usage inside a kernel: set JOB below (or env CARDIO_JOB) to "cohort", "train" or "complete_heart".
+"complete_heart" needs a snapshot that holds the real meshes, not Git LFS pointers (build it from the
+working tree, not `git archive`): it verifies exported_assets/complete_heart/ and simulates both trees.
 """
 
 from __future__ import annotations
@@ -59,7 +61,8 @@ def locate_repo() -> None:
 
 def collect() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    for pattern in ("results/*.md", "checkpoints/ppo_inv_multi_residual_gnn.pt"):
+    for pattern in ("results/*.md", "results/animations/complete_heart_runs.json",
+                    "checkpoints/ppo_inv_multi_residual_gnn.pt"):
         for p in REPO.glob(pattern):
             dst = OUT / p.relative_to(REPO)
             dst.parent.mkdir(parents=True, exist_ok=True)
@@ -93,6 +96,11 @@ def main() -> None:
                  "--max-wall-s", str(5 * 3600)],
                 "train.log",
             )
+        elif JOB == "complete_heart":
+            stl = REPO / "exported_assets" / "complete_heart" / "complete_left_lumen.stl"
+            if stl.read_bytes()[:40].startswith(b"version https://git-lfs"):
+                raise SystemExit("snapshot holds Git LFS pointers, not meshes: rebuild it from the working tree")
+            sh([py, "scripts/simulate_complete_heart.py"], "complete_heart.log")
         else:
             raise SystemExit(f"unknown job {JOB!r}")
     finally:
