@@ -152,6 +152,11 @@ caught 24; `tests/test_regression_oracles.py` adds oracle tests for the 12 that 
   outlets; see `exported_assets/PATIENT_DATA_PROVENANCE.md`) are supported. Junctions remain
   a union of capsules, so the parent vessel's distal cap forms a low-flow pocket at the outer
   wall of each bifurcation.
+- Held-out patient `0076_H_CORO_CAD` starts 7.9 mm downstream of its aortic ostium (the left
+  main was not segmented), and two bypass grafts land on its tree. Under the shared resting
+  inflow its 1.13 mm root runs at 0.98 m/s against 0.07-0.18 m/s in the other trees
+  (`results/vmr_segmentation_check.md`). Read its results as a narrow, graft-fed CAD tree fed only
+  through the native root.
 - Flow is quasi-steady and lubrication-style: curvature-driven secondary (Dean) vortices at
   bends are modelled via a divergence-free no-slip mode scaled by `De^2 / (1152 + De^2)`,
   while full 3D flow separation at sharp bifurcations is not modelled.

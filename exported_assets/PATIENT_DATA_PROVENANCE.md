@@ -50,3 +50,10 @@ Nine CT-derived human left coronary trees from the NIH SimVascular VMR (`dataset
 | `0170_H_CORO_KD` | `train` | Kawasaki Disease | M / 28 | 10 / 9 / 5 | 0.52–4.39 | [zip](https://www.vascularmodel.com/svprojects/0170_H_CORO_KD.zip) |
 | `0066_H_CORO_H` | `eval` | Healthy | F / 63 | 12 / 11 / 6 | 0.60–2.64 | [zip](https://www.vascularmodel.com/svprojects/0066_H_CORO_H.zip) |
 | `0076_H_CORO_CAD` | `eval` | Coronary Artery Disease | F / 72 | 12 / 11 / 6 | 0.73–2.67 | [zip](https://www.vascularmodel.com/svprojects/0076_H_CORO_CAD.zip) |
+
+**Segmentation check** (`scripts/check_vmr_segmentation.py`, `results/vmr_segmentation_check.md`):
+the root radius of every tree matches its first raw contour. `0076_H_CORO_CAD` is the exception in
+placement: its first contour is 7.9 mm outside the aortic wall (the other trees start inside the
+aorta), its LAD bridges a 17.6 mm unsegmented stretch between `lc1_segment` and `lc1`, and its
+`graft_lima` and `graft_svg` segmentations land on OM1 and D3. `0075_H_CORO_CAD` (`graft1` on LCx)
+and `0147_H_CORO_SVGD` (`svg_2` on the LAD) also carry grafts that the twin does not feed.

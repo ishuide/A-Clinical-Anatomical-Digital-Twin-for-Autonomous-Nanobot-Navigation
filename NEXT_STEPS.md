@@ -58,4 +58,15 @@ the user to choose between making `cardio-env-2` the default branch and merging 
   numbers.
 
 ## Follow-ups
-- Check `0076_H_CORO_CAD` inlet (1.13 mm, smallest in the cohort) against its raw segmentation.
+- Check `0076_H_CORO_CAD` inlet against its raw segmentation (DONE): `results/vmr_segmentation_check.md`
+  (`scripts/check_vmr_segmentation.py`). The 1.13 mm root radius is faithful to the raw first
+  contour (area-equivalent 1.12 mm), but that contour sits 7.9 mm outside the aortic wall, while
+  every other tree starts 2.8-8.7 mm inside the aorta. The ostium and proximal left main were not
+  segmented. With the shared 3.98 mL/s inflow this gives 0.98 m/s at the 0076 inlet against
+  0.07-0.18 m/s elsewhere. The LAD also joins `lc1_segment` to `lc1` across a 17.6 mm chord
+  (median contour spacing 2.3 mm). Two bypass grafts land on the tree (`graft_lima` on OM1,
+  `graft_svg` on D3) and supply flow the twin does not model. These plausibly explain why 0076 has
+  the lowest Graph-Guided success, but no run has tested that.
+- Fix the 0076 inflow (USER DECISION, do not do): options are to scale its inflow to the native
+  left main's share, add the graft inflows, or replace 0076 in `PATIENT_EVAL_MODELS`. Each changes
+  the held-out set and needs a full cohort rerun (Kaggle CPU, about 4.5 h).
