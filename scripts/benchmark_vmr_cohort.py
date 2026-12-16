@@ -104,7 +104,7 @@ def _tag_tree(raw: list[EpisodeResult], model_id: str) -> list[EpisodeResult]:
     return [dataclasses.replace(r, target_tip=f"{model_id}/{r.target_tip}") for r in raw]
 
 
-def _evaluate_one_model(model_info: dict) -> tuple[dict, list, list[EpisodeResult], float]:
+def _evaluate_one_model(model_info: dict) -> tuple[dict, float, int]:
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
     os.environ["OMP_NUM_THREADS"] = "1"
     os.environ["MKL_NUM_THREADS"] = "1"
@@ -139,7 +139,7 @@ def _evaluate_one_model(model_info: dict) -> tuple[dict, list, list[EpisodeResul
     summaries, raw_results = evaluate_planners(env, planners, SCENARIOS, targets=outlets, seeds=EVAL_SEEDS)
     wall_s = time.perf_counter() - t0
     _save_cache(model_id, raw_results, wall_s)
-    return model_info, summaries, raw_results, wall_s
+    return model_info, wall_s, len(raw_results)
 
 
 def run_benchmark(
@@ -162,12 +162,14 @@ def run_benchmark(
             print(f"[cached] {m['model_id']} ({len(cached[2])} episodes, {cached[3]:.1f}s)", flush=True)
     if pending:
         with concurrent.futures.ProcessPoolExecutor(max_workers=min(max_workers, len(pending))) as pool:
-            futures = {pool.submit(_evaluate_one_model, m): m["model_id"] for m in pending}
+            futures = {pool.submit(_evaluate_one_model, m): m for m in pending}
             for fut in concurrent.futures.as_completed(futures):
-                mid = futures[fut]
-                res = fut.result()
-                per_model_outputs.append(res)
-                print(f"[done] {mid} in {res[3]:.1f}s ({len(res[2])} episodes)", flush=True)
+                m = futures[fut]
+                _, wall_s, n_eps = fut.result()
+                cached = _load_cached(m)
+                assert cached is not None
+                per_model_outputs.append(cached)
+                print(f"[done] {m['model_id']} in {wall_s:.1f}s ({n_eps} episodes)", flush=True)
 
     total_wall_s = time.perf_counter() - t0
     order = {m["model_id"]: i for i, m in enumerate(models)}
