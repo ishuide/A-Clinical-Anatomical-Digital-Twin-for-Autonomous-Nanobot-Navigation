@@ -1,3 +1,8 @@
 exported_assets/*.stl filter=lfs diff=lfs merge=lfs -text
 exported_assets/*.obj filter=lfs diff=lfs merge=lfs -text
 exported_assets/complete_heart/*.stl filter=lfs diff=lfs merge=lfs -text
+results/CardioTwin-deliverables.zip filter=lfs diff=lfs merge=lfs -text
+results/animations/*.blend filter=lfs diff=lfs merge=lfs -text
+results/animations/*.mp4 filter=lfs diff=lfs merge=lfs -text
+results/animations/*.png filter=lfs diff=lfs merge=lfs -text
+results/animations/*.jpg filter=lfs diff=lfs merge=lfs -text
