@@ -38,3 +38,41 @@ results/.vmr_cohort_cache/
 results/animations/full_heart_scene.blend
 results/animations/complete_heart_scene.blend
 *.blend1
+
+# Local intermediate renders and run logs
+results/animations/orbit_raw.mp4
+results/animations/preview[0-9]*.png
+results/animations/tube_preview.png
+results/movie.log
+results/navigation.log
+results/render.log
+
+# Reproducible close-up intermediates
+results/animations/lcx_frames/
+results/animations/macro[0-9]*.png
+results/animations/lcx_wall.stl
+# Continuous close-up raw render frames
+results/animations/lcx_continuous/
+results/animations/lcx_refined/
+
+# Local phase 4–9 audit caches and renderer logs
+results/audit/
+results/pulse_audit/
+results/audit.log
+results/pulse.log
+results/atlas.log
+results/summary.log
+results/suite_audit.log
+results/CoronaryAudit.html
+
+# Moving-wall runs and CT-derived Blender intermediates
+results/moving_v1/
+results/offset_trial/
+results/ct66/
+results/replicate.log
+results/moving*.log
+results/moving.err
+results/target_tests.log
+results/final_tests.log
+results/smoke_moving.log
+results/offset.log

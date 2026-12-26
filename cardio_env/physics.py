@@ -281,17 +281,33 @@ class HemodynamicField:
 
         raise ValueError(f"Unsupported waveform '{self.cfg.waveform}'")
 
+    def geometry_at(self, pos, t):
+        g = self.env.query_geometry(pos)
+        if not getattr(self, "moving_walls", False):
+            return g
+        _, _, pressure, area = self.network.sample(g.segment_id, t)
+        radius = g.local_radius * math.sqrt(area)
+        return replace(g, local_radius=radius, normalized_radius=g.radial_distance / radius,
+                       wall_clearance=radius-g.radial_distance, pressure_pa=pressure)
+
     def evaluate(
         self, pos: np.ndarray, t: float, geom: GeometryQuery | None = None
     ) -> tuple[np.ndarray, float, GeometryQuery]:
         """Evaluate (v_flow, pressure_pa, geometry_query) at 3D coordinate pos and time t."""
-        q_geom = geom or self.env.query_geometry(pos)
+        q_geom = geom or self.geometry_at(pos, t)
         seg = self.env.segments[q_geom.segment_id]
-        mod = self.waveform_factor(t)
+        pulse = getattr(self, "network", None)
+        if pulse is None:
+            flow = seg.flow_rate * self.waveform_factor(t)
+            dilation = 1.0
+        else:
+            qin, qout, reservoir_pa, dilation = pulse.sample(seg.edge_id, t)
+            flow = qin + (qout - qin) * (q_geom.s_arc / seg.length)
 
         # Cross-sectional mean speed from continuity Q / (pi * r^2)
         area = math.pi * (q_geom.local_radius ** 2)
-        v_mean = (seg.flow_rate * mod) / max(area, 1e-18)
+        moving = getattr(self, "moving_walls", False)
+        v_mean = flow / max(area if moving else area * dilation, 1e-18)
 
         # Radial Poiseuille/Womersley profile with no-slip boundary condition at wall;
         # (n + 2) / n normalises the disk-average of (1 - rho^n) back to v_mean.
@@ -308,6 +324,8 @@ class HemodynamicField:
         v_flow = q_geom.tangent * v_mag
         if q_geom.radial_distance > 1e-12 and v_mag != 0.0:
             dr_ds = self.env.radius_gradient(q_geom)
+            if moving:
+                dr_ds *= math.sqrt(dilation)
             r_hat = q_geom.radial_vector / q_geom.radial_distance
             v_flow = v_flow + (rho * dr_ds * v_mag) * r_hat
 
@@ -332,13 +350,17 @@ class HemodynamicField:
                 v_mean, q_geom.local_radius, q_geom.radial_vector, q_geom.tangent, kappa_vec, nu
             )
 
+        if moving:
+            # Homologous radial expansion makes fluid and boundary speeds match at R.
+            rate = pulse.area_rate(seg.edge_id, t)
+            v_flow = v_flow + (0.5 * rate / dilation) * q_geom.radial_vector
         pulse_pa = (
             0.5
             * self.cfg.pulse_pressure_mmhg
             * self.env.MMHG_TO_PA
             * math.sin(2.0 * math.pi * self.cfg.heart_rate_hz * t + self.cfg.phase_offset_rad)
         )
-        pressure_pa = q_geom.pressure_pa + pulse_pa
+        pressure_pa = q_geom.pressure_pa + pulse_pa if pulse is None else reservoir_pa
         return v_flow, float(pressure_pa), q_geom
 
 
@@ -488,7 +510,7 @@ class MicrorobotSimulator:
     def create_state(self, pos: np.ndarray, t: float = 0.0) -> MicrorobotState:
         """Initialize a valid MicrorobotState inside the vessel lumen at passive equilibrium."""
         pos_arr = np.asarray(pos, dtype=np.float64).reshape(3)
-        pos_clamped, geom, projected = self._enforce_wall_constraint(pos_arr)
+        pos_clamped, geom, projected = self._enforce_wall_constraint(pos_arr, t)
         v_flow, p_pa, _ = self.hemo.evaluate(pos_clamped, t, geom=geom)
         clearance = geom.wall_clearance - self.cfg.radius_m
         touching = projected or clearance <= self.cfg.wall_margin_m + CONTACT_TOL_M
@@ -514,7 +536,7 @@ class MicrorobotSimulator:
             / max(self.env.blood_viscosity, 1e-12)
         )
 
-    def _enforce_wall_constraint(self, pos: np.ndarray) -> tuple[np.ndarray, GeometryQuery, bool]:
+    def _enforce_wall_constraint(self, pos: np.ndarray, t: float = 0.0) -> tuple[np.ndarray, GeometryQuery, bool]:
         """
         Enforce lumen containment: d_perp <= R(s) - R_bot - wall_margin_m in the governing tube.
         Runs up to two radial projections to handle curved sub-segment transitions.
@@ -522,7 +544,7 @@ class MicrorobotSimulator:
         """
         cur_pos = pos
         collided = False
-        geom = self.env.query_geometry(cur_pos)
+        geom = self.hemo.geometry_at(cur_pos, t)
         for _ in range(2):
             r_allowed = max(1e-7, geom.local_radius - self.cfg.radius_m - self.cfg.wall_margin_m)
             if geom.radial_distance <= r_allowed + 1e-12:
@@ -530,7 +552,7 @@ class MicrorobotSimulator:
             collided = True
             radial_dir = geom.radial_vector / max(geom.radial_distance, 1e-15)
             cur_pos = geom.centerline_point + radial_dir * r_allowed
-            geom = self.env.query_geometry(cur_pos)
+            geom = self.hemo.geometry_at(cur_pos, t)
         return cur_pos, geom, collided
 
     def _mobility_split(self, geom: GeometryQuery) -> tuple[np.ndarray | None, float, float]:
@@ -610,12 +632,12 @@ class MicrorobotSimulator:
         if state.wall_clearance_m < 100.0e-6 and dt > 0.0:
             # Heun predictor-corrector on the flow drift near the wall where radial
             # velocity gradients and vessel curvature are steepest.
-            pos_pred, geom_pred, _ = self._enforce_wall_constraint(state.pos + (v_adv + v_act) * dt)
+            pos_pred, geom_pred, _ = self._enforce_wall_constraint(state.pos + (v_adv + v_act) * dt, state.t + dt)
             v_flow_pred, _, _ = self.hemo.evaluate(pos_pred, state.t + dt, geom=geom_pred)
             n_pred, _, _ = self._mobility_split(geom_pred)
             v_adv_pred = _advect_vel(v_flow_pred, geom_pred, n_pred)
             pos_cand = state.pos + (0.5 * (v_adv + v_adv_pred) + v_act) * dt + noise
-        pos_next, geom_next, projected = self._enforce_wall_constraint(pos_cand)
+        pos_next, geom_next, projected = self._enforce_wall_constraint(pos_cand, state.t + dt)
 
         t_next = state.t + dt
         v_flow_next, p_pa_next, _ = self.hemo.evaluate(pos_next, t_next, geom=geom_next)

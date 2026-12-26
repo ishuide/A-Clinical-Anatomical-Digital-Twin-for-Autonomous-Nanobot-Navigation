@@ -1,0 +1,37 @@
+<!doctype html><html lang="en"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Cardio Env · Coronary navigation</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1390px;background:#08121b;color:#eef5f8;padding:3vw;font:16px/1.5 system-ui}header,nav,.pair{display:flex;align-items:center;gap:18px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #28404c;padding-bottom:15px}b,output,small{color:#7be3d8;font-variant-numeric:tabular-nums}small{font-weight:650;letter-spacing:2px}h1,h2{letter-spacing:-.035em;line-height:1.15;margin-bottom:.4em}h1{font-size:clamp(30px,4vw,54px)}p,summary{color:#adbec9}video{width:63%;border-radius:14px}canvas{width:34%;border-radius:14px}.pair{gap:2%;background:#07111a}nav{margin:20px 0}select,button{background:#122534;border:1px solid #395565;color:white;font:inherit;padding:8px 12px;border-radius:7px;cursor:pointer}label{display:grid;gap:4px;color:#a6bece;font-size:14px}table{font-variant-numeric:tabular-nums;width:100%;border-collapse:collapse;white-space:nowrap;text-align:right;font-size:14px}td,th{padding:12px 10px;border-bottom:1px solid #253947}td:first-child,th:first-child{text-align:left}th{color:#a5c0d4;font-weight:500}tr.active{color:#8ef5e2;background:#102e34}td.bar{background:linear-gradient(90deg,#23625f var(--p),transparent var(--p));text-align:left}details{margin:18px 0}summary{cursor:pointer}@media(max-width:720px){video,canvas{width:100%}canvas{max-height:330px;object-fit:contain}body{padding:16px}}
+</style>
+<header><small>CARDIO ENV &nbsp; / &nbsp; CORONARY NAVIGATION</small><span>VMR 0073 &nbsp; · &nbsp; LCx &nbsp; · &nbsp; Seed 1000</span></header>
+<h1>Follow the left circumflex artery</h1>
+<p>Resting flow · Recorded success with a planned release and Graph-Guided steering. The close-up enlarges the 10 µm robot 28×. Cell motion is illustrative.</p>
+<div class=pair><video id=v controls playsinline preload=auto muted src="data:video/mp4;base64,@VIDEO@"></video><canvas id=c width=1080 height=1080 aria-label="VMR 0073 projected location and path"></canvas></div>
+<nav><button id=prev>← Frame</button><button id=next>Frame →</button><output id=clock></output><span>Simulated time &nbsp; · &nbsp; 600 ms total</span></nav>
+<p>The locator follows the same recorded coordinates as the video. The overview uses reconstructed left vessels and source contours for the aorta and right vessels. Gaps reflect incomplete surfaces. This historical replay stays fixed as you explore the separate experiments below.</p>
+<h2>Deployment experiments</h2>
+<p>9 trees · 52 outlets · 3 fresh seeds · 5,928 episodes. Intervals reflect seed variation only. Scroll across the table for paired differences and failure counts.</p>
+<nav><label>Flow model<select id=model></select></label><label>Condition<select id=condition></select></label><label>Patient or group<select id=group></select></label><button id=save>Export CSV</button></nav>
+<div style="overflow:auto"><table><thead><tr><th>Method</th><th>Reached</th><th>Success % [95%]</th><th>Contact-free %</th><th>Δ Graph, pp [95%]</th><th>Δ Passive, pp [95%]</th><th>Wrong</th><th>Timeout</th><th>Inlet exit</th><th>Any contact</th><th>Contact steps %</th></tr></thead><tbody id=body></tbody></table></div>
+<p id=effect></p>
+<details open><summary>How to read the experiment</summary><p>Graph uses the standard release. Guided plans the release across up to three forks with placement scatter up to 25% of inlet radius and timing error up to ±20% of a cycle. Matched uses the identical planned starts and drifts passively. Precise uses 5% and ±2.5%. Position error and Timing error vary one setting at a time from Precise.</p><p>Noisy adds 100 µm position noise and 10% flow noise. Balloon uses 2% of baseline flow. Shift adds noise, faster pulse, higher pulsatility and viscosity, and weaker actuation to Balloon. The elastic model changes flow and effective area while collision walls stay fixed. Held out refers to 0066 and 0076 in the original training split. Wilson intervals use three effective seeds. Paired differences use Student t intervals across seeds.</p></details>
+<script>
+const $=id=>document.getElementById(id), data=@DATA@, track=@TRACK@, vid=$('v'), ctx=$('c').getContext('2d'), img=new Image()
+let frame=0
+function plot(t){frame=Math.max(0,Math.min(240,Math.round(t*24)));let row=track[frame];$('clock').value=(row.time_s*1000).toFixed(1)+' ms';if(!img.naturalWidth)return
+ctx.drawImage(img,0,0);ctx.lineWidth=8;ctx.strokeStyle='#53efdf';ctx.beginPath()
+for(let i=0;i<=frame;i++)ctx.lineTo(...track[i].uv.map(n=>1080*n));ctx.stroke()
+for(let [r,color] of [[track[240],'#ffc363'],[row,'#71fff4']]){ctx.fillStyle=color;ctx.shadowColor=color;ctx.shadowBlur=25;ctx.beginPath();ctx.arc(...r.uv.map(n=>1080*n),14,0,7);ctx.fill();ctx.shadowBlur=0}}
+img.onload=()=>plot(vid.currentTime);img.src='data:image/png;base64,@IMAGE@'
+function sync(_,meta){plot(meta.mediaTime);vid.requestVideoFrameCallback(sync)}
+if(vid.requestVideoFrameCallback)vid.requestVideoFrameCallback(sync);else vid.ontimeupdate=()=>plot(vid.currentTime)
+vid.onseeked=()=>plot(vid.currentTime)
+for(let [id,d] of [['prev',-1],['next',1]])$(id).onclick=()=>{vid.pause();vid.currentTime=Math.max(0,Math.min(240,frame+d))/24}
+function options(id,list){for(let s of list)$(id).add(new Option(s,s));$(id).onchange=update}
+options('model',Object.keys(data));options('condition',['Rest','Noisy','Balloon','Shift']);options('group',['All',...Array.from(new Set(data.Reference.map(x=>x.group))).filter(s=>s!='All').sort()])
+const pct=n=>(100*n).toFixed(1),ci=a=>pct(a[0])+' ['+pct(a[1])+', '+pct(a[2])+']'
+function update(){let rows=data[$('model').value].filter(r=>r.group==$('group').value&&r.case==$('condition').value)
+$('body').innerHTML=rows.map(r=>`<tr class="${r.design=='Guided'?'active':''}"><td>${r.design}</td><td>${r.won}/${r.n}</td><td class=bar style="--p:${pct(r.rate[0])}%">${ci(r.rate)}</td><td>${pct(r.safe[0])}</td><td>${ci(r.graph)}</td><td>${ci(r.passive)}</td><td>${r.wrong}</td><td>${r.timeout}</td><td>${r.exit}</td><td>${r.touch}</td><td>${pct(r.contact)}</td></tr>`).join('')
+$('effect').textContent='Guided minus matched passive at identical starts, in percentage points (95% interval)   '+ci(rows.find(r=>r.design=='Guided').matched)}
+update()
+$('save').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([Array.from(document.querySelectorAll('tr'),tr=>Array.from(tr.cells,x=>'"'+x.innerText+'"').join(',')).join('\n')],{type:'text/csv'}));a.download=[$('model').value,$('condition').value,$('group').value].join('-')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+</script></html>

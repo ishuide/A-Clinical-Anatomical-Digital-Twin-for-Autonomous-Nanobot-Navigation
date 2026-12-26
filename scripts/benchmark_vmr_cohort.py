@@ -110,14 +110,17 @@ def _evaluate_one_model(model_info: dict) -> tuple[dict, float, int]:
     os.environ["MKL_NUM_THREADS"] = "1"
     torch.set_num_threads(1)
 
-    model_id = model_info["model_id"]
     topo_path = Path("exported_assets/vmr_cohort") / model_info["file"]
     env = CardioNavEnv(anatomy="patient_vmr", topology_path=topo_path, load_trimesh=False)
     outlets = tuple(env.digital_env.outlet_nodes)
+    return _run_model(model_info, env, outlets)
+
+
+def cohort_planners():
     res_ckpt = Path("checkpoints/ppo_residual_gnn_balloon.pt")
     bc_ckpt = Path("checkpoints/ppo_bc_gnn_balloon.pt")
 
-    planners = [
+    return [
         PassiveDriftPlanner(),
         FlowAwarePotentialPlanner(),
         CBFSafetyFilter(FlowAwarePotentialPlanner()),
@@ -135,6 +138,10 @@ def _evaluate_one_model(model_info: dict) -> tuple[dict, float, int]:
         ),
     ]
 
+
+def _run_model(model_info, env, outlets):
+    model_id = model_info["model_id"]
+    planners = cohort_planners()
     t0 = time.perf_counter()
     summaries, raw_results = evaluate_planners(env, planners, SCENARIOS, targets=outlets, seeds=EVAL_SEEDS)
     wall_s = time.perf_counter() - t0

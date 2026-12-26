@@ -206,6 +206,10 @@ class CardioNavEnv(gym.Env):
             waveform="coronary_diastolic",
         )
         self.hemo = HemodynamicField(self.digital_env, hemo_cfg)
+        if getattr(self, "network_enabled", False):
+            from .network import PulseNetwork
+            self.hemo.network = PulseNetwork(self.hemo)
+            self.hemo.moving_walls = getattr(self, "moving_walls", False)
         eff_cfg = dataclasses.replace(
             self.robot_cfg, max_force_n=self.robot_cfg.force_limit_n * shift.actuation_scale
         )
@@ -238,7 +242,7 @@ class CardioNavEnv(gym.Env):
         pos = self.state.pos.copy()
         if self.shift_cfg.position_noise_std_m > 0.0:
             pos = pos + self.np_random.normal(0.0, self.shift_cfg.position_noise_std_m, size=3)
-        geom = self.digital_env.query_geometry(pos)
+        geom = self.hemo.geometry_at(pos, self.state.t)
         v_flow, _, _ = self.hemo.evaluate(pos, self.state.t, geom=geom)
         if self.shift_cfg.flow_sense_noise_frac > 0.0:
             sigma = self.shift_cfg.flow_sense_noise_frac * float(np.linalg.norm(v_flow))
