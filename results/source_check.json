@@ -1,0 +1,101 @@
+{
+  "0066_H_CORO_H": {
+    "vertices": 260,
+    "source_rings": 132,
+    "median_center_mm": 1.1313818813170058,
+    "max_center_mm": 4.772920908655324,
+    "median_radius_error_mm": 0.015910563718892434,
+    "max_radius_error_mm": 0.7580640422064086,
+    "balance_fraction": 2.1205084000816638e-13,
+    "refinement_fraction": 0.0002753095142791208,
+    "inlet_ml_min": 238.56469213197494
+  },
+  "0073_H_CORO_H": {
+    "vertices": 184,
+    "source_rings": 70,
+    "median_center_mm": 1.623607228828812,
+    "max_center_mm": 8.220347213928568,
+    "median_radius_error_mm": 0.02153304206705653,
+    "max_radius_error_mm": 0.625318300722707,
+    "balance_fraction": 1.6914028542780777e-13,
+    "refinement_fraction": 0.00028833779133295825,
+    "inlet_ml_min": 238.56469213197488
+  },
+  "0075_H_CORO_CAD": {
+    "vertices": 205,
+    "source_rings": 130,
+    "median_center_mm": 0.8182191866001214,
+    "max_center_mm": 9.886930513759669,
+    "median_radius_error_mm": 0.020795323315898617,
+    "max_radius_error_mm": 0.4551148611625031,
+    "balance_fraction": 5.6787245431947605e-14,
+    "refinement_fraction": 0.0003799385862798853,
+    "inlet_ml_min": 238.56469213197488
+  },
+  "0076_H_CORO_CAD": {
+    "vertices": 181,
+    "source_rings": 147,
+    "median_center_mm": 0.510487625325565,
+    "max_center_mm": 7.08432397438272,
+    "median_radius_error_mm": 0.023829430053519896,
+    "max_radius_error_mm": 1.5386845209613242,
+    "balance_fraction": 1.3467873674266578e-13,
+    "refinement_fraction": 0.0001753664198027876,
+    "inlet_ml_min": 238.56469213197488
+  },
+  "0068_H_CORO_KD": {
+    "vertices": 150,
+    "source_rings": 108,
+    "median_center_mm": 0.6055132773329028,
+    "max_center_mm": 4.894704192902438,
+    "median_radius_error_mm": 0.041954173863499755,
+    "max_radius_error_mm": 2.002613314487731,
+    "balance_fraction": 7.3039613363386e-13,
+    "refinement_fraction": 0.0005599122985954609,
+    "inlet_ml_min": 238.56469213197488
+  },
+  "0070_H_CORO_KD": {
+    "vertices": 186,
+    "source_rings": 116,
+    "median_center_mm": 0.8430121375126447,
+    "max_center_mm": 4.337251430069042,
+    "median_radius_error_mm": 0.01746425304383109,
+    "max_radius_error_mm": 0.7419698903556906,
+    "balance_fraction": 1.3939009030429901e-13,
+    "refinement_fraction": 0.0003504170193823093,
+    "inlet_ml_min": 238.56469213197488
+  },
+  "0147_H_CORO_SVGD": {
+    "vertices": 180,
+    "source_rings": 80,
+    "median_center_mm": 1.4364910082340057,
+    "max_center_mm": 7.385109404492696,
+    "median_radius_error_mm": 0.01699595308133811,
+    "max_radius_error_mm": 0.930339477333336,
+    "balance_fraction": 1.169860496871154e-13,
+    "refinement_fraction": 0.0004747802168320274,
+    "inlet_ml_min": 238.56469213197485
+  },
+  "0169_H_CORO_KD": {
+    "vertices": 166,
+    "source_rings": 129,
+    "median_center_mm": 0.697466721577683,
+    "max_center_mm": 2.4303624409629885,
+    "median_radius_error_mm": 0.018457906905524457,
+    "max_radius_error_mm": 0.6564196025365088,
+    "balance_fraction": 3.3461210947490516e-13,
+    "refinement_fraction": 0.0003137203199005631,
+    "inlet_ml_min": 238.56469213197485
+  },
+  "0170_H_CORO_KD": {
+    "vertices": 185,
+    "source_rings": 206,
+    "median_center_mm": 0.5144694849570244,
+    "max_center_mm": 1.7408553536984974,
+    "median_radius_error_mm": 0.017513879811033917,
+    "max_radius_error_mm": 0.8909487370226246,
+    "balance_fraction": 1.8141361722639332e-13,
+    "refinement_fraction": 0.0006814779719028635,
+    "inlet_ml_min": 238.56469213197488
+  }
+}

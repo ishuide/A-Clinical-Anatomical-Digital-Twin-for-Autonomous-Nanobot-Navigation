@@ -1,0 +1,276 @@
+[
+  {
+    "target": "d1_tip",
+    "seed": 0,
+    "outcome": "timeout",
+    "terminal": "LAD_dist",
+    "arc_mm": 7.330881380119456,
+    "remaining_mm": 2.447352096451201,
+    "speed_mm_s": 2.395980482784156,
+    "residence_s": {
+      "LAD_seg1": 1.3400000000000007,
+      "LAD_seg2": 3.4800000000000026,
+      "LAD_seg3": 21.619999999999628,
+      "LAD_dist": 3.5600000000000027
+    }
+  },
+  {
+    "target": "d1_tip",
+    "seed": 1,
+    "outcome": "timeout",
+    "terminal": "LAD_dist",
+    "arc_mm": 8.684387552292465,
+    "remaining_mm": 2.447352096451201,
+    "speed_mm_s": 3.9472857961735595,
+    "residence_s": {
+      "LAD_seg1": 0.9800000000000005,
+      "LAD_seg2": 3.6000000000000028,
+      "LAD_seg3": 21.659999999999627,
+      "LAD_dist": 3.760000000000003
+    }
+  },
+  {
+    "target": "d1_tip",
+    "seed": 2,
+    "outcome": "timeout",
+    "terminal": "LAD_dist",
+    "arc_mm": 6.4232605055517045,
+    "remaining_mm": 2.447352096451201,
+    "speed_mm_s": 1.798152293139886,
+    "residence_s": {
+      "LAD_seg1": 1.4000000000000008,
+      "LAD_seg2": 3.740000000000003,
+      "LAD_seg3": 21.49999999999963,
+      "LAD_dist": 3.3600000000000025
+    }
+  },
+  {
+    "target": "d2_tip",
+    "seed": 0,
+    "outcome": "success",
+    "terminal": "D2",
+    "arc_mm": 10.277216780964906,
+    "remaining_mm": 1.4939656459443258,
+    "speed_mm_s": 5.1370288574858005,
+    "residence_s": {
+      "LAD_seg1": 1.3400000000000007,
+      "LAD_seg2": 2.680000000000002,
+      "LAD_seg3": 18.879999999999686,
+      "LAD_dist": 2.3800000000000017,
+      "D2": 1.520000000000001
+    }
+  },
+  {
+    "target": "d2_tip",
+    "seed": 1,
+    "outcome": "success",
+    "terminal": "D2",
+    "arc_mm": 10.359996612462844,
+    "remaining_mm": 1.4111858144463807,
+    "speed_mm_s": 7.328957415498495,
+    "residence_s": {
+      "LAD_seg1": 0.9800000000000005,
+      "LAD_seg2": 2.840000000000002,
+      "LAD_seg3": 18.75999999999969,
+      "LAD_dist": 2.640000000000002,
+      "D2": 1.5000000000000009
+    }
+  },
+  {
+    "target": "d2_tip",
+    "seed": 2,
+    "outcome": "success",
+    "terminal": "D2",
+    "arc_mm": 10.531159881609073,
+    "remaining_mm": 1.2400225453001457,
+    "speed_mm_s": 16.6452324306708,
+    "residence_s": {
+      "LAD_seg1": 1.4000000000000008,
+      "LAD_seg2": 3.000000000000002,
+      "LAD_seg3": 18.799999999999688,
+      "LAD_dist": 2.2400000000000015,
+      "D2": 1.600000000000001
+    }
+  },
+  {
+    "target": "lad_dist_tip",
+    "seed": 0,
+    "outcome": "success",
+    "terminal": "LAD_dist",
+    "arc_mm": 17.034323361731847,
+    "remaining_mm": 1.4247165820936298,
+    "speed_mm_s": 8.294401879608788,
+    "residence_s": {
+      "LAD_seg1": 1.3400000000000007,
+      "LAD_seg2": 2.680000000000002,
+      "LAD_seg3": 13.09999999999981,
+      "LAD_dist": 3.0800000000000023
+    }
+  },
+  {
+    "target": "lad_dist_tip",
+    "seed": 1,
+    "outcome": "success",
+    "terminal": "LAD_dist",
+    "arc_mm": 17.187738858969954,
+    "remaining_mm": 1.2713010848555277,
+    "speed_mm_s": 26.467162420120083,
+    "residence_s": {
+      "LAD_seg1": 0.9800000000000005,
+      "LAD_seg2": 2.840000000000002,
+      "LAD_seg3": 12.919999999999813,
+      "LAD_dist": 3.1000000000000023
+    }
+  },
+  {
+    "target": "lad_dist_tip",
+    "seed": 2,
+    "outcome": "success",
+    "terminal": "LAD_dist",
+    "arc_mm": 16.96656996625105,
+    "remaining_mm": 1.4924699775744203,
+    "speed_mm_s": 27.108728426029224,
+    "residence_s": {
+      "LAD_seg1": 1.4000000000000008,
+      "LAD_seg2": 3.000000000000002,
+      "LAD_seg3": 12.899999999999814,
+      "LAD_dist": 3.1600000000000024
+    }
+  },
+  {
+    "target": "lcx_dist_tip",
+    "seed": 0,
+    "outcome": "timeout",
+    "terminal": "LCx_seg2",
+    "arc_mm": 2.4875645751203055,
+    "remaining_mm": 53.14823233451061,
+    "speed_mm_s": 0.2766443482245283,
+    "residence_s": {
+      "LAD_seg1": 1.4400000000000008,
+      "LAD_seg2": 0.16,
+      "LCx_seg1": 26.099999999999532,
+      "LCx_seg2": 2.3000000000000016
+    }
+  },
+  {
+    "target": "lcx_dist_tip",
+    "seed": 1,
+    "outcome": "timeout",
+    "terminal": "LCx_seg2",
+    "arc_mm": 2.1901838268729197,
+    "remaining_mm": 53.445613082757994,
+    "speed_mm_s": 0.38039814081672607,
+    "residence_s": {
+      "LAD_seg1": 1.3000000000000007,
+      "LAD_seg2": 0.19999999999999998,
+      "LCx_seg1": 26.479999999999524,
+      "LCx_seg2": 2.0200000000000014
+    }
+  },
+  {
+    "target": "lcx_dist_tip",
+    "seed": 2,
+    "outcome": "timeout",
+    "terminal": "LCx_seg2",
+    "arc_mm": 2.075674660203071,
+    "remaining_mm": 53.56012224942784,
+    "speed_mm_s": 0.20734710031606607,
+    "residence_s": {
+      "LAD_seg1": 2.0400000000000014,
+      "LAD_seg2": 0.16,
+      "LCx_seg1": 25.81999999999954,
+      "LCx_seg2": 1.9800000000000013
+    }
+  },
+  {
+    "target": "om1_tip",
+    "seed": 0,
+    "outcome": "timeout",
+    "terminal": "LAD_dist",
+    "arc_mm": 3.0788930638274827,
+    "remaining_mm": 86.89350517664698,
+    "speed_mm_s": 1.9090689809503902,
+    "residence_s": {
+      "LAD_seg1": 1.4400000000000008,
+      "LAD_seg2": 3.1600000000000024,
+      "LCx_seg1": 1.2800000000000007,
+      "LAD_seg3": 22.139999999999617,
+      "LAD_dist": 1.9800000000000013
+    }
+  },
+  {
+    "target": "om1_tip",
+    "seed": 1,
+    "outcome": "timeout",
+    "terminal": "LAD_dist",
+    "arc_mm": 5.347244382587172,
+    "remaining_mm": 86.89350517664698,
+    "speed_mm_s": 3.267556554311075,
+    "residence_s": {
+      "LAD_seg1": 1.3000000000000007,
+      "LAD_seg2": 3.680000000000003,
+      "LCx_seg1": 0.06,
+      "LAD_seg3": 22.199999999999616,
+      "LAD_dist": 2.760000000000002
+    }
+  },
+  {
+    "target": "om1_tip",
+    "seed": 2,
+    "outcome": "timeout",
+    "terminal": "LCx_seg1",
+    "arc_mm": 41.00143547085286,
+    "remaining_mm": 62.233642603664116,
+    "speed_mm_s": 0.24531352729148678,
+    "residence_s": {
+      "LAD_seg1": 2.0400000000000014,
+      "LAD_seg2": 0.16,
+      "LCx_seg1": 27.799999999999496
+    }
+  },
+  {
+    "target": "om2_tip",
+    "seed": 0,
+    "outcome": "timeout",
+    "terminal": "LCx_seg2",
+    "arc_mm": 1.7214700137693115,
+    "remaining_mm": 68.14894247815104,
+    "speed_mm_s": 0.2759414342982428,
+    "residence_s": {
+      "LAD_seg1": 1.4400000000000008,
+      "LAD_seg2": 0.16,
+      "LCx_seg1": 26.099999999999532,
+      "LCx_seg2": 2.3000000000000016
+    }
+  },
+  {
+    "target": "om2_tip",
+    "seed": 1,
+    "outcome": "timeout",
+    "terminal": "LCx_seg2",
+    "arc_mm": 1.6357850786950958,
+    "remaining_mm": 68.23462741322525,
+    "speed_mm_s": 0.3949174128143061,
+    "residence_s": {
+      "LAD_seg1": 1.3000000000000007,
+      "LAD_seg2": 0.19999999999999998,
+      "LCx_seg1": 26.479999999999524,
+      "LCx_seg2": 2.0200000000000014
+    }
+  },
+  {
+    "target": "om2_tip",
+    "seed": 2,
+    "outcome": "timeout",
+    "terminal": "LCx_seg2",
+    "arc_mm": 1.5502116024155081,
+    "remaining_mm": 68.32020088950483,
+    "speed_mm_s": 0.2164910149207043,
+    "residence_s": {
+      "LAD_seg1": 2.0400000000000014,
+      "LAD_seg2": 0.16,
+      "LCx_seg1": 25.81999999999954,
+      "LCx_seg2": 1.9800000000000013
+    }
+  }
+]

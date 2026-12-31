@@ -1,39 +1,78 @@
-# Python
+# Python virtual environments & caches
+.venv/
+venv/
 __pycache__/
 *.py[cod]
 *$py.class
-.venv/
-env/
-venv/
-ENV/
-gpu_env/
-gpu_venv/
+*.egg-info/
+.eggs/
+build/
+dist/
 
-# Project Specific Exclusions
-journal/               # LaTeX source for journal
-ant2/                  # Extraneous sub-project
-bridge_log.txt         # Simulation bridge logs
-live_state.json        # Dynamic state data
-*.blend1               # Blender backups
-integrated_sim.py      # Root level script (moved to scripts/)
+# Test, lint, and type-check caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
 
-# Images & Visuals (Raw)
-clinical_validation_overlay.png
-eight.png
-five.png
-four.png
-methodology_schematic_1772204582139.png
-seven.png
-simulation_flowchart_diagram_1772204611670.png
-six.png
-three.png
-
-# Data & Models (if locally redundant)
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
 .vscode/
 .idea/
-.DS_Store
 
-# Temporary Documentation
-*.pdf
-PROJECT_BOOK.md
-docs/                 # If any local dev docs exist
+# Regenerated visualization & VTK telemetry outputs (kept reproducible by scripts)
+exported_assets/*.png
+exported_assets/*.vtp
+
+# Quick benchmark runs (full report in results/phase4_benchmark.md is tracked)
+results/*_quick.md
+exported_assets/*_quick.png
+
+# Raw SimVascular VMR downloads (reproducible via scripts/import_vmr_coronary.py)
+data/raw_vmr/
+
+# Per-tree resume cache for scripts/benchmark_vmr_cohort.py
+results/.vmr_cohort_cache/
+results/animations/full_heart_scene.blend
+results/animations/complete_heart_scene.blend
+*.blend1
+
+# Local intermediate renders and run logs
+results/animations/orbit_raw.mp4
+results/animations/preview[0-9]*.png
+results/animations/tube_preview.png
+results/movie.log
+results/navigation.log
+results/render.log
+
+# Reproducible close-up intermediates
+results/animations/lcx_frames/
+results/animations/macro[0-9]*.png
+results/animations/lcx_wall.stl
+# Continuous close-up raw render frames
+results/animations/lcx_continuous/
+results/animations/lcx_refined/
+
+# Local phase 4–9 audit caches and renderer logs
+results/audit/
+results/pulse_audit/
+results/audit.log
+results/pulse.log
+results/atlas.log
+results/summary.log
+results/suite_audit.log
+results/CoronaryAudit.html
+
+# Moving-wall runs and CT-derived Blender intermediates
+results/moving_v1/
+results/offset_trial/
+results/ct66/
+results/replicate.log
+results/moving*.log
+results/moving.err
+results/target_tests.log
+results/final_tests.log
+results/smoke_moving.log
+results/offset.log
