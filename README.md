@@ -200,13 +200,46 @@ so they are examples, not selected successes; success rates come from the benchm
 
 ![VMR cohort gallery](results/figures/vmr_cohort_gallery.png)
 
+## Phases 1–9 extensions (elastic network, moving walls, planned release, Blender replays)
+
+Additional experimental modules keep the rigid baseline and `GraphGuidedPlanner` as the default:
+
+- **Elastic storage & moving walls** (`cardio_env/network.py`, `cardio_env/pulsing.py`):
+  `PulseNetwork` solves periodic linear mass balance with half-segment resistances and midpoint
+  elastic reservoirs (256-sample cycle; nodal residual `< 8e-13` of mean inflow; grid doubling
+  changes edge flows `< 0.069%`). Enabling both `network_enabled` and `moving_walls` updates
+  luminal radii and radial wall velocity during sensing, near-wall integration, and projection
+  while keeping centrelines, hydraulic resistance, and branch topology fixed
+  ([`results/Phases4-9.md`](results/Phases4-9.md), [`results/Replay0066.md`](results/Replay0066.md)).
+- **Planned release & anticipation studies** (`cardio_env/release.py`, `cardio_env/anticipation.py`):
+  - Rigid-baseline clearance/anticipation variants did not pass the promotion rule
+    ([`results/navigation_study.md`](results/navigation_study.md),
+    [`results/phase1_3.md`](results/phase1_3.md)); `GraphGuidedPlanner` remains the default.
+  - On the moving-wall 9-tree cohort (`EVAL_SEEDS` `1000..1019`, 52 outlets, 1,040 episodes/cell;
+    [`results/MovingWalls.md`](results/MovingWalls.md)), `Planned guided` reaches `55.58% [34.71, 74.64]`
+    under `Balloon (2%)` (`+5.19 pp [+3.82, +6.57]` vs. `Graph-Guided` `50.38%`, with `220` vs.
+    `193` timeouts), `48.85% [28.97, 69.10]` under `Balloon + shifts` (`+6.73 pp [+4.46, +9.00]`),
+    and `30.87% [15.15, 52.75]` at `Rest (100%)` (`+12.02 pp [+10.22, +13.82]` vs. `Graph-Guided`
+    `18.85%`, `718` wrong outlets, `10.64%` contact steps).
+  - Independent resting offset sensitivity (`seeds 2200..2219`, 4,160 episodes;
+    [`results/Offset.md`](results/Offset.md)): `Full` planned release reaches `30.87% [15.15, 52.75]`
+    vs. `Half` `25.87% [11.75, 47.76]` (`-5.00 pp [-7.65, -2.35]`) and `Graph` `19.33% [7.67, 40.87]`.
+  - These release studies use hypothetical radius/timing scatter and have not been validated against
+    measured patient flow traces, cardiac motion, or experimentally tracked devices.
+- **Blender replays & deliverables** (`results/animations/`, tracked via Git LFS): whole-heart and
+  intraluminal coronary replays (`HeartReplay.mp4`, `CoronaryRefined.mp4`, `CoronaryTracked.mp4`,
+  `CoronaryCloseup.mp4`, `CoronaryContinuous.mp4`, `CoronaryOrbit.mp4`, editable `.blend` scenes,
+  and `results/CardioTwin-deliverables.zip`).
+
 ## Layout
 
 ```
-cardio_env/      digital_env (geometry, hydraulics), physics, gym_env, planners, benchmark, viz
+cardio_env/      digital_env (geometry, hydraulics), physics, gym_env, planners, benchmark, viz,
+                 network (PulseNetwork), pulsing, anticipation, release, graph_rl, rl_ppo
+scripts/         VMR importers, cohort/moving-wall/release benchmarks, mutation check, Blender scenes
 tests/           pytest suite (oracle-based) + synthetic geometry fixtures
-exported_assets/ Blender-exported topology JSON + STL/OBJ meshes (Git LFS)
-results/         generated benchmark reports
+exported_assets/ Blender-exported topology JSON + STL/OBJ meshes (Git LFS) + 9-tree VMR cohort
+results/         generated benchmark reports, figures, and Git-LFS Blender animations
 ```
 
 `architectural_decision_and_simulation_framework.md` is the original design rationale. Where

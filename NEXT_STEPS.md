@@ -19,7 +19,7 @@ See [the run report](results/phase1_3.md) and [paired tables](results/navigation
   and validate against an independent reference before extending to patient anatomy.
 - Phase 3 tested on the rigid baseline. Keep Graph-Guided. The clearance variant failed
   the promotion rule. Reduced-flow rows reuse the unchanged controller's cached results.
-  The branch and 0076 decisions remain open. Training remains paused.
+  The 0076 decision remains open. Training remains paused. (`cardio-env-2` merged into `main`.)
 
 Planning baseline `f0a2049`. These are new work phases. Historical task and benchmark
 numbers below stay unchanged. Start with 1.1 and use one commit per numbered task.
@@ -140,9 +140,9 @@ document the trade-offs. No training job follows automatically.
 ## 2. CodeRabbit pass (SKIPPED - CLI WebSocket error)
 - `coderabbit review --base-commit 7458a4d --agent` failed with `con_err: webSocket connection failed` (non-recoverable); skipped per user instruction.
 
-## 3. GitHub branch layout (USER DECISION, do not do)
-`cardio-env-2` and GitHub `main` (older project, paper, UQ section) share no history. Wait for
-the user to choose between making `cardio-env-2` the default branch and merging into `main`.
+## 3. GitHub branch layout (DONE)
+Merged `cardio-env-2` into `main` (Cardio-Env 2.0 is now on `main`) and pushed both branches.
+
 
 ## 4. Evaluate the rest of the VMR cohort (DONE)
 - `results/vmr_cohort_benchmark.md` (all 9 trees, EVAL_SEEDS, Kaggle CPU, 264.9 min). Pooled

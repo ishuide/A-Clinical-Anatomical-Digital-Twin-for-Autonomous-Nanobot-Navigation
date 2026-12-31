@@ -1,10 +1,11 @@
 # Agent instructions (Cardio-Env 2.0)
 
 ## Repository map
-- `cardio_env/`: core headless NumPy twin (`digital_env.py`, `physics.py`, `gym_env.py`, `planners.py`, `benchmark.py`, `viz.py`). Importing `cardio_env` registers Gymnasium environment `CardioNav-v0`.
-- `tests/`: oracle-based pytest suite (`conftest.py` synthetic geometries + real exported coronary twin).
-- `exported_assets/`: `coronary_topology.json` plus Blender-exported `.stl`/`.obj` meshes tracked via Git LFS (`.gitattributes`).
-- `results/`: generated Phase 4 benchmark Markdown tables.
+- `cardio_env/`: core headless NumPy twin (`digital_env.py`, `physics.py`, `gym_env.py`, `planners.py`, `benchmark.py`, `viz.py`) plus optional/experimental extensions (`network.py`, `pulsing.py`, `anticipation.py`, `release.py`, `graph_rl.py`, `rl_ppo.py`). Importing `cardio_env` registers Gymnasium environment `CardioNav-v0`.
+- `scripts/`: VMR cohort importers/audits, benchmark/study runners, mutation check, and Blender replay scripts.
+- `tests/`: oracle-based pytest suite (`conftest.py` synthetic geometries, real exported coronary twin, network/pulsing/release/RL oracles).
+- `exported_assets/`: `coronary_topology.json`, `vmr_cohort/`, plus Blender-exported `.stl`/`.obj` meshes tracked via Git LFS (`.gitattributes`).
+- `results/`: generated benchmark/study Markdown tables, figures, and Git-LFS Blender animations.
 
 ## Verified commands (run from repository root)
 - **Setup:** `.venv\Scripts\python.exe -m pip install -e ".[rl]" pytest ruff` (`rl` adds torch + torch-geometric for the PPO/GNN baselines; CI installs the CPU torch wheel)
