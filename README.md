@@ -231,15 +231,58 @@ Additional experimental modules keep the rigid baseline and `GraphGuidedPlanner`
   `CoronaryCloseup.mp4`, `CoronaryContinuous.mp4`, `CoronaryOrbit.mp4`, editable `.blend` scenes,
   and `results/CardioTwin-deliverables.zip`).
 
+## Clinical realism & 3D Navier–Stokes cross-validation (`clinical_realism=True`)
+
+Full measured tables: [`results/realistic_clinical_validation.md`](results/realistic_clinical_validation.md)
+(reproducible via `.venv\Scripts\python.exe scripts/run_realistic_validation.py`).
+
+Passing `CardioNavEnv(..., clinical_realism=True)` switches from the legacy idealized benchmark defaults
+to patient-grounded clinical boundary conditions, CT surface-mesh containment, and bypass-graft hydraulics:
+
+1. **SimVascular clinical 24-outlet intramyocardial LPN (`cardio_env/clinical_bc.py`).**
+   Solved directly from the NIH SimVascular `0066_H_CORO_H` clinical package (`inflow.flow` `5.00 L/min`
+   cardiac output, `rcrt.dat` aortic Windkessel, and 24 Kim et al. 2010 `cort.dat` intramyocardial
+   coronary Windkessels at `μ = 4.00 mPa·s`):
+   - Ascending aortic pressure: **`128.1 / 86.8 mmHg`** (mean `104.8 mmHg`).
+   - Left coronary (`LCA`) mean inflow: **`134.1 mL/min` (`2.234 mL/s`)**, diastolic-dominant
+     (`0.98..3.06 mL/s`), correcting the legacy `238.6 mL/min` (`3.98 mL/s`) overestimate (`0066` LMCA
+     mean speed drops from `18.1 cm/s` to `10.2 cm/s`); `RCA` mean inflow is `91.7 mL/min` (`4.52%` CO total).
+   - Epicardial wall area distensibility uses human IVUS values (`1.5e-5 Pa⁻¹` healthy/KD,
+     `0.5e-5 Pa⁻¹` calcified CAD/SVGD).
+   - Clinical microvascular resistances concentrate flow in the main trunks (`lad_dist_tip` `35.6%`,
+     `lcx_dist_tip` `31.6%`) vs. narrow side branches (`d1_tip` `5.6%`, `om1_tip` `5.1%`).
+2. **3D Finite-Element Navier–Stokes bifurcation cross-validation (`cardio_env/cfd_3d.py`).**
+   Stabilized P1–P1 SUPG/PSPG 3D incompressible Navier–Stokes solved on the CT-segmented `0066`
+   `LMCA → LAD + LCx` tetrahedral mesh (`12,542` vertices, `56,463` tetrahedra):
+   - Across a 49-point upstream cross-sectional release disk (`R = 2.45 mm`, `5 µm` robot, `0.25 nN`),
+     3D-CFD vs. 1D-twin passive branch-capture agreement is **`85.7%`** at `Rest (100%)` (`101 µm`
+     dividing-streamline offset difference; `23.8%` cross-sectional velocity $L_2$ difference from
+     non-circular CT lumen geometry) and **`77.6%`** at `Balloon (2%)` (`604 µm` offset shift).
+   - Under `Balloon (2%)` with `0.25 nN` lateral actuation, `Steer-LAD` reaches `100.0%` capture in
+     both 3D CFD and 1D (`100.0%` agreement), and `Steer-LCx` reaches `100.0%` in 3D CFD vs. `79.6%` in 1D.
+3. **Watertight CT lumen surface-mesh containment (`exported_assets/patient_vmr_0066_lumen.stl`).**
+   Across `30` `Balloon (2%)` episodes (`EVAL_SEEDS` `1000..1004` × 6 outlets), the legacy capsule union
+   allowed `190 / 28,346` trajectory samples (`0.67%`, up to `+1.313 mm` at acute diagonal/marginal
+   carinas) outside the SimVascular CT lumen surface (`66.7%` apparent success). Enabling exact VTK
+   signed-distance mesh projection yields **`0 / 42,355` samples outside** (`max signed distance = -5.0 µm`,
+   matching the `5 µm` robot radius) and a more realistic **`50.0%`** success rate.
+4. **Truncated-ostium & bypass-graft hydraulics (`0076_H_CORO_CAD`).**
+   Murray physiological wall-shear scaling (`τ_w = 1.5 Pa`) plus Kirchhoff multi-source inflows for
+   `graft_lima → OM1` and `graft_svg → D3` (`66.3 mL/min` graft supply) eliminate the legacy `98.3 cm/s`
+   truncated-root inlet jet down to **`10.6 cm/s`** (`25.8 mL/min` native inflow). On `EVAL_SEEDS`
+   (`1000..1019`), `Graph-Guided` under `Balloon (2%)` achieves `16.7% [6.1, 37.9]` (`0` wrong outlets,
+   `0.00%` contact) vs. `2.5% [0.3, 20.0]` Passive (`+14.2 pp [+11.3, +17.0]`).
+
 ## Layout
 
 ```
-cardio_env/      digital_env (geometry, hydraulics), physics, gym_env, planners, benchmark, viz,
-                 network (PulseNetwork), pulsing, anticipation, release, graph_rl, rl_ppo
-scripts/         VMR importers, cohort/moving-wall/release benchmarks, mutation check, Blender scenes
-tests/           pytest suite (oracle-based) + synthetic geometry fixtures
-exported_assets/ Blender-exported topology JSON + STL/OBJ meshes (Git LFS) + 9-tree VMR cohort
-results/         generated benchmark reports, figures, and Git-LFS Blender animations
+cardio_env/      digital_env (geometry, Kirchhoff graft hydraulics, CT SDF), physics, gym_env,
+                 clinical_bc (SimVascular Kim-2010 coronary LPN), cfd_3d (3D SUPG/PSPG FEM NS),
+                 planners, benchmark, viz, network, pulsing, anticipation, release, graph_rl, rl_ppo
+scripts/         VMR clinical/mesh extractors, 3D CFD & cohort benchmarks, mutation check, Blender scenes
+tests/           pytest suite (oracle-based, including LPN circuit, Kirchhoff graft & 3D Poiseuille PDE)
+exported_assets/ topology JSON, SimVascular clinical BCs, watertight CT lumen STL (Git LFS), 3D tet mesh
+results/         generated benchmark & 3D CFD validation reports, figures, and Git-LFS Blender animations
 ```
 
 `architectural_decision_and_simulation_framework.md` is the original design rationale. Where

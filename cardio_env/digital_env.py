@@ -89,9 +89,18 @@ class DigitalVascularEnv:
         load_trimesh: bool = True,
         anatomy: str = "procedural",
         topology_path: str | Path | None = None,
+        inflow_mode: str = "legacy",
+        enable_bypass_grafts: bool | None = None,
+        nodal_graft_inflows_m3s: dict[str, float] | None = None,
+        surface_mesh_path: str | Path | None = None,
     ) -> None:
+        if inflow_mode not in ("legacy", "clinical_realistic"):
+            raise ValueError(
+                f"Unsupported inflow_mode '{inflow_mode}'; expected 'legacy' or 'clinical_realistic'"
+            )
         self.assets_dir = Path(assets_dir)
         self.anatomy = anatomy
+        self.inflow_mode = inflow_mode
         self.blood_viscosity = float(blood_viscosity)
         self.inlet_pressure_pa = float(inlet_pressure_mmhg) * self.MMHG_TO_PA
 
@@ -104,25 +113,158 @@ class DigitalVascularEnv:
         else:
             raise ValueError(f"Unsupported anatomy '{anatomy}'; expected 'procedural' or 'patient_vmr'")
         self.topology_path = topo_path
-        stl_path = self.assets_dir / "coronary_lumen.stl"
+        stl_path = self._resolve_lumen_stl_path(surface_mesh_path)
         heart_path = self.assets_dir / "heart_myocardium.stl"
 
         if not topo_path.exists():
             raise FileNotFoundError(f"Missing vascular topology: {topo_path}")
         self.topology: dict = json.loads(topo_path.read_text(encoding="utf-8"))
+        self.clinical_root_flow_fraction: float = 1.0
+        use_grafts = (inflow_mode == "clinical_realistic") if enable_bypass_grafts is None else bool(enable_bypass_grafts)
+        self._base_graft_inflows_m3s: dict[str, float] = (
+            dict(nodal_graft_inflows_m3s)
+            if nodal_graft_inflows_m3s is not None
+            else (self._resolve_cohort_graft_inflows() if use_grafts else {})
+        )
+        self.nodal_graft_inflows_m3s: dict[str, float] = dict(self._base_graft_inflows_m3s)
         if inlet_mean_speed is None:
-            inlet_mean_speed = self._default_inlet_mean_speed(self.topology)
+            inlet_mean_speed = self._compute_default_inlet_speed()
         self.inlet_mean_speed = float(inlet_mean_speed)
+        self._ref_inlet_mean_speed = self.inlet_mean_speed
 
         self.lumen_mesh: trimesh.Trimesh | None = None
-        if load_trimesh and anatomy == "procedural" and topology_path is None and stl_path.exists():
+        if load_trimesh and stl_path is not None and stl_path.exists():
             self.lumen_mesh = trimesh.load(stl_path, force="mesh")
         self.heart_stl_path: Path | None = heart_path if heart_path.exists() else None
-        self.lumen_stl_path: Path = stl_path
+        self.lumen_stl_path: Path = stl_path if stl_path is not None else (self.assets_dir / "coronary_lumen.stl")
+        self._vtk_sdf = None
+        if surface_mesh_path is not None and stl_path is not None and stl_path.exists():
+            self._init_surface_sdf(stl_path)
+        elif load_trimesh and stl_path is not None and stl_path.exists() and self.lumen_mesh is not None and self.lumen_mesh.is_watertight:
+            self._init_surface_sdf(stl_path)
 
         self.graph: nx.DiGraph = nx.DiGraph(units=self.topology.get("units", "meters"))
         self.segments: dict[str, VascularSegment] = {}
         self._build_graph_and_hydraulics()
+
+    def _resolve_lumen_stl_path(self, surface_mesh_path: str | Path | None) -> Path | None:
+        if surface_mesh_path is not None:
+            return Path(surface_mesh_path)
+        if self.anatomy == "procedural" and self.topology_path == self.assets_dir / "coronary_topology.json":
+            return self.assets_dir / "coronary_lumen.stl"
+        stem = self.topology_path.stem
+        if self.anatomy == "patient_vmr" and stem in ("patient_vmr_coronary_topology", "0066_H_CORO_H"):
+            cand = self.assets_dir / "patient_vmr_0066_lumen.stl"
+            if cand.exists():
+                return cand
+        return None
+
+    def _init_surface_sdf(self, stl_path: Path) -> None:
+        """Build an exact VTK implicit signed-distance field (< 0 inside lumen, > 0 outside)."""
+        import pyvista as pv
+        import vtk
+
+        poly = pv.read(stl_path).triangulate().clean()
+        poly = poly.compute_normals(auto_orient_normals=True, consistent_normals=True)
+        sdf = vtk.vtkImplicitPolyDataDistance()
+        sdf.SetInput(poly)
+        self._vtk_sdf = sdf
+
+    @property
+    def has_surface_sdf(self) -> bool:
+        return self._vtk_sdf is not None
+
+    def surface_signed_distance(self, pos: np.ndarray) -> tuple[float, np.ndarray]:
+        """Return `(signed_distance_m, outward_unit_normal)` against the watertight CT lumen mesh."""
+        if self._vtk_sdf is None:
+            raise RuntimeError("No watertight surface SDF loaded on DigitalVascularEnv.")
+        p = [float(pos[0]), float(pos[1]), float(pos[2])]
+        d = float(self._vtk_sdf.EvaluateFunction(p))
+        grad = [0.0, 0.0, 0.0]
+        self._vtk_sdf.EvaluateGradient(p, grad)
+        g = np.asarray(grad, dtype=np.float64)
+        nrm = float(np.linalg.norm(g))
+        if nrm > 1e-15:
+            g /= nrm
+        return d, g
+
+    def _model_id_from_topology(self) -> str | None:
+        src = str(self.topology.get("source") or "")
+        for tok in src.split():
+            if "_H_CORO_" in tok:
+                return tok.strip("(),.;")
+        if "_H_CORO_" in self.topology_path.stem:
+            return self.topology_path.stem
+        if self.topology_path.stem == "patient_vmr_coronary_topology":
+            return "0066_H_CORO_H"
+        return None
+
+    def _load_cohort_inlet_meta(self) -> dict | None:
+        mid = self._model_id_from_topology()
+        if mid is None:
+            return None
+        meta_path = self.assets_dir / "vmr_cohort" / "graft_and_inlet_metadata.json"
+        if not meta_path.exists():
+            return None
+        all_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        return all_meta.get(mid)
+
+    def _resolve_cohort_graft_inflows(self) -> dict[str, float]:
+        """Compute physiological bypass-graft inflows (m^3/s) from segmented graft lumen radii."""
+        from cardio_env.clinical_bc import (
+            CLINICAL_RESTING_LCA_INFLOW_M3S,
+            PHYSIOLOGICAL_ROOT_WSS_PA,
+        )
+
+        meta = self._load_cohort_inlet_meta()
+        if not meta or not meta.get("bypass_grafts"):
+            return {}
+        edges_by_id = {e["id"]: e for e in self.topology["edges"]}
+        nodes_dict = self.topology["nodes"]
+        inflows: dict[str, float] = {}
+        for g in meta["bypass_grafts"]:
+            eid = g["closest_edge_id"]
+            if eid in edges_by_id:
+                edge = edges_by_id[eid]
+                # If the landing edge terminates at a distal outlet, inject at its upstream junction
+                # u so graft flow perfuses the distal vessel rather than exiting directly at v.
+                target_node = edge["u"] if nodes_dict.get(edge["v"], {}).get("type") == "outlet" else edge["v"]
+            else:
+                target_node = g["closest_node_id"]
+            if target_node == "root" or target_node not in nodes_dict:
+                continue
+            r_dist_m = float(g["distal_radius_mm"]) * 1.0e-3
+            # Murray physiological shear flow for the distal anastomosis lumen, capped to 45% of LCA flow
+            q_graft = min(
+                (PHYSIOLOGICAL_ROOT_WSS_PA * math.pi * (r_dist_m**3)) / (4.0 * self.blood_viscosity),
+                0.45 * CLINICAL_RESTING_LCA_INFLOW_M3S,
+            )
+            inflows[target_node] = inflows.get(target_node, 0.0) + float(q_graft)
+        return inflows
+
+    def _compute_default_inlet_speed(self) -> float:
+        if self.inflow_mode == "legacy":
+            return self._default_inlet_mean_speed(self.topology)
+        from cardio_env.clinical_bc import (
+            CLINICAL_RESTING_LCA_INFLOW_M3S,
+            PHYSIOLOGICAL_ROOT_WSS_PA,
+        )
+
+        if not str(self.topology.get("source") or "").startswith("NIH SimVascular VMR"):
+            return self.DEFAULT_INLET_MEAN_SPEED
+        root_edge = next(e for e in self.topology["edges"] if e["u"] == "root")
+        r_in = float(root_edge["local_radii"][0])
+        q_target = CLINICAL_RESTING_LCA_INFLOW_M3S
+        meta = self._load_cohort_inlet_meta()
+        if meta and meta.get("ostium_truncated"):
+            # Ostium & proximal LMCA were not segmented (e.g. 0076_H_CORO_CAD, r = 1.13 mm):
+            # cap native inflow at physiological wall shear stress (~1.5 Pa) instead of forcing
+            # full ostial LCA flow through a narrow mid-vessel cross-section.
+            q_murray = (PHYSIOLOGICAL_ROOT_WSS_PA * math.pi * (r_in**3)) / (4.0 * self.blood_viscosity)
+            q_eff = min(q_target, q_murray)
+            self.clinical_root_flow_fraction = float(q_eff / q_target)
+            q_target = q_eff
+        return float(q_target / (math.pi * (r_in**2)))
 
     @classmethod
     def _default_inlet_mean_speed(cls, topology: dict) -> float:
@@ -212,6 +354,11 @@ class DigitalVascularEnv:
             return
         self.blood_viscosity = visc
         self.inlet_mean_speed = speed
+        if self._base_graft_inflows_m3s:
+            scale = speed / max(self._ref_inlet_mean_speed, 1e-18)
+            self.nodal_graft_inflows_m3s = {
+                k: v * scale for k, v in self._base_graft_inflows_m3s.items()
+            }
         self._solve_hydraulics()
 
     @property
@@ -386,7 +533,71 @@ class DigitalVascularEnv:
                 _propagate(v, q_branch)
 
         self.graph.nodes["root"]["pressure_mmhg"] = self.inlet_pressure_pa / self.MMHG_TO_PA
-        _propagate("root", q_total)
+        if not self.nodal_graft_inflows_m3s:
+            _propagate("root", q_total)
+        else:
+            self._solve_kirchhoff_multi_source(q_total, equiv_cond)
+
+    def _solve_kirchhoff_multi_source(self, q_root: float, equiv_cond: dict[str, float]) -> None:
+        """Exact nodal Kirchhoff solver supporting native root inflow plus bypass-graft sources."""
+        nodes = list(self.graph.nodes)
+        n = len(nodes)
+        idx_of = {nd: i for i, nd in enumerate(nodes)}
+        g_mat = np.zeros((n, n), dtype=np.float64)
+        rhs = np.zeros(n, dtype=np.float64)
+
+        for u, v, d in self.graph.edges(data=True):
+            iu, iv = idx_of[u], idx_of[v]
+            k = 1.0 / d["resistance"]
+            g_mat[iu, iu] += k
+            g_mat[iv, iv] += k
+            g_mat[iu, iv] -= k
+            g_mat[iv, iu] -= k
+
+        for nd in self.outlet_nodes:
+            i_out = idx_of[nd]
+            g_mat[i_out, i_out] += equiv_cond[nd]
+
+        rhs[idx_of["root"]] += q_root
+        for g_node, q_g in self.nodal_graft_inflows_m3s.items():
+            if g_node in idx_of:
+                rhs[idx_of[g_node]] += float(q_g)
+
+        p_raw = np.linalg.solve(g_mat, rhs)
+        p_shift = self.inlet_pressure_pa - float(p_raw[idx_of["root"]])
+        p_vec = p_raw + p_shift
+
+        for nd, i_nd in idx_of.items():
+            self.graph.nodes[nd]["pressure_mmhg"] = float(p_vec[i_nd]) / self.MMHG_TO_PA
+
+        for u, v, d in self.graph.edges(data=True):
+            base = self._raw_segments[d["id"]]
+            p_u = float(p_vec[idx_of[u]])
+            p_v = float(p_vec[idx_of[v]])
+            q_branch = (p_u - p_v) / base.hydraulic_resistance
+            self.segments[d["id"]] = VascularSegment(
+                edge_id=base.edge_id,
+                u=base.u,
+                v=base.v,
+                centerline=base.centerline,
+                local_radii=base.local_radii,
+                tangents=base.tangents,
+                sub_lengths=base.sub_lengths,
+                arc_s=base.arc_s,
+                length=base.length,
+                has_stenosis=base.has_stenosis,
+                hydraulic_resistance=base.hydraulic_resistance,
+                flow_rate=q_branch,
+                p_start_pa=p_u,
+                p_end_pa=p_v,
+                cum_resistance_frac=base.cum_resistance_frac,
+                vertex_tangents=base.vertex_tangents,
+                dean_kappa=base.dean_kappa,
+                dean_e_out=base.dean_e_out,
+                dean_e_perp=base.dean_e_perp,
+            )
+            self.graph.edges[u, v]["flow_rate"] = q_branch
+            self.graph.edges[u, v]["delta_p_pa"] = p_u - p_v
 
     def _build_query_index(self) -> None:
         """Flatten all sub-segments across the tree for fast vectorized projection."""

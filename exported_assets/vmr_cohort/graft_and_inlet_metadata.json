@@ -1,0 +1,129 @@
+{
+  "0066_H_CORO_H": {
+    "inlet_radius_mm": 2.643,
+    "inlet_area_equiv_radius_mm": 2.636,
+    "aortic_wall_signed_dist_mm": -2.75,
+    "ostium_truncated": false,
+    "flagged_join_gaps": [],
+    "bypass_grafts": []
+  },
+  "0073_H_CORO_H": {
+    "inlet_radius_mm": 2.668,
+    "inlet_area_equiv_radius_mm": 2.663,
+    "aortic_wall_signed_dist_mm": -3.38,
+    "ostium_truncated": false,
+    "flagged_join_gaps": [],
+    "bypass_grafts": []
+  },
+  "0075_H_CORO_CAD": {
+    "inlet_radius_mm": 2.914,
+    "inlet_area_equiv_radius_mm": 2.758,
+    "aortic_wall_signed_dist_mm": -8.74,
+    "ostium_truncated": false,
+    "flagged_join_gaps": [],
+    "bypass_grafts": [
+      {
+        "graft_name": "graft1",
+        "landing_edge_prefix": "LCx",
+        "closest_edge_id": "LCx_seg2",
+        "closest_node_id": "bif_lcx_2",
+        "landing_gap_mm": 0.0,
+        "mean_radius_mm": 1.704,
+        "distal_radius_mm": 1.527,
+        "length_mm": 124.73,
+        "hydraulic_resistance_pa_s_m3": 194409969.45
+      }
+    ]
+  },
+  "0076_H_CORO_CAD": {
+    "inlet_radius_mm": 1.134,
+    "inlet_area_equiv_radius_mm": 1.119,
+    "aortic_wall_signed_dist_mm": 7.87,
+    "ostium_truncated": true,
+    "flagged_join_gaps": [
+      {
+        "edge_prefix": "LAD",
+        "part_a": "lc1_segment",
+        "part_b": "lc1",
+        "gap_mm": 17.65,
+        "median_spacing_mm": 2.26
+      }
+    ],
+    "bypass_grafts": [
+      {
+        "graft_name": "graft_lima",
+        "landing_edge_prefix": "OM1",
+        "closest_edge_id": "LCx_seg1",
+        "closest_node_id": "bif_lcx_1",
+        "landing_gap_mm": 0.068,
+        "mean_radius_mm": 1.183,
+        "distal_radius_mm": 1.096,
+        "length_mm": 156.18,
+        "hydraulic_resistance_pa_s_m3": 873317233.5
+      },
+      {
+        "graft_name": "graft_svg",
+        "landing_edge_prefix": "D3",
+        "closest_edge_id": "LAD_seg4",
+        "closest_node_id": "bif_lad_4",
+        "landing_gap_mm": 0.615,
+        "mean_radius_mm": 2.398,
+        "distal_radius_mm": 1.345,
+        "length_mm": 143.59,
+        "hydraulic_resistance_pa_s_m3": 48003239.97
+      }
+    ]
+  },
+  "0068_H_CORO_KD": {
+    "inlet_radius_mm": 4.216,
+    "inlet_area_equiv_radius_mm": 4.073,
+    "aortic_wall_signed_dist_mm": -4.7,
+    "ostium_truncated": false,
+    "flagged_join_gaps": [],
+    "bypass_grafts": []
+  },
+  "0070_H_CORO_KD": {
+    "inlet_radius_mm": 4.033,
+    "inlet_area_equiv_radius_mm": 3.966,
+    "aortic_wall_signed_dist_mm": -3.92,
+    "ostium_truncated": false,
+    "flagged_join_gaps": [],
+    "bypass_grafts": []
+  },
+  "0147_H_CORO_SVGD": {
+    "inlet_radius_mm": 2.696,
+    "inlet_area_equiv_radius_mm": 2.685,
+    "aortic_wall_signed_dist_mm": -5.81,
+    "ostium_truncated": false,
+    "flagged_join_gaps": [],
+    "bypass_grafts": [
+      {
+        "graft_name": "svg_2",
+        "landing_edge_prefix": "LAD",
+        "closest_edge_id": "LAD_dist",
+        "closest_node_id": "d1_tip",
+        "landing_gap_mm": 0.047,
+        "mean_radius_mm": 1.639,
+        "distal_radius_mm": 1.253,
+        "length_mm": 137.35,
+        "hydraulic_resistance_pa_s_m3": 463432943.67
+      }
+    ]
+  },
+  "0169_H_CORO_KD": {
+    "inlet_radius_mm": 2.778,
+    "inlet_area_equiv_radius_mm": 2.758,
+    "aortic_wall_signed_dist_mm": -2.91,
+    "ostium_truncated": false,
+    "flagged_join_gaps": [],
+    "bypass_grafts": []
+  },
+  "0170_H_CORO_KD": {
+    "inlet_radius_mm": 3.279,
+    "inlet_area_equiv_radius_mm": 3.25,
+    "aortic_wall_signed_dist_mm": -4.64,
+    "ostium_truncated": false,
+    "flagged_join_gaps": [],
+    "bypass_grafts": []
+  }
+}

@@ -211,7 +211,12 @@ class GraphGuidedPlanner(BasePlanner):
             lateral = _unit(lateral - float(np.dot(lateral, t_end)) * t_end)
             if float(np.linalg.norm(lateral)) < 0.5:
                 lateral = _unit(d_child - float(np.dot(d_child, t_end)) * t_end)
-            frac = de.segments[child_id].flow_rate / max(parent.flow_rate, 1e-30)
+            out_total = sum(
+                max(0.0, de.segments[d["id"]].flow_rate)
+                for _, _, d in de.graph.out_edges(parent.v, data=True)
+            )
+            denom = max(parent.flow_rate, out_total, 1e-30)
+            frac = float(np.clip(de.segments[child_id].flow_rate / denom, 0.0, 1.0))
             self._plans[parent_id] = _BranchPlan(
                 lateral_dir=lateral,
                 dividing_offset=dividing_offset(round(frac, 4), n_exp),

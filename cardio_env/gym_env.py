@@ -122,6 +122,7 @@ class CardioNavEnv(gym.Env):
         render_mode: str | None = None,
         anatomy: str = "procedural",
         topology_path: str | Path | None = None,
+        clinical_realism: bool = False,
     ) -> None:
         super().__init__()
         if render_mode is not None and render_mode not in self.metadata["render_modes"]:
@@ -151,10 +152,14 @@ class CardioNavEnv(gym.Env):
         self.safety_margin_frac = float(safety_margin_frac)
         self.release_radial_jitter = float(release_radial_jitter)
         self.randomize_cardiac_phase = bool(randomize_cardiac_phase)
-        self.load_trimesh = load_trimesh
+        self.clinical_realism = bool(clinical_realism)
+        self.load_trimesh = bool(load_trimesh or self.clinical_realism)
 
-        self.base_viscosity = 0.0035
-        self.robot_cfg = robot_cfg or MicrorobotConfig()
+        self.base_viscosity = 0.0040 if self.clinical_realism else 0.0035
+        base_robot_cfg = robot_cfg or MicrorobotConfig()
+        if self.clinical_realism and robot_cfg is None:
+            base_robot_cfg = dataclasses.replace(base_robot_cfg, enforce_mesh_containment=True)
+        self.robot_cfg = base_robot_cfg
         self.default_shift_cfg = shift_cfg or DistributionShiftConfig()
         self.shift_cfg = self.default_shift_cfg
 
@@ -164,6 +169,7 @@ class CardioNavEnv(gym.Env):
             load_trimesh=self.load_trimesh,
             anatomy=anatomy,
             topology_path=topology_path,
+            inflow_mode="clinical_realistic" if self.clinical_realism else "legacy",
         )
         self.base_inlet_speed = self.digital_env.inlet_mean_speed
         node_pos = np.asarray([d["pos"] for _, d in self.digital_env.graph.nodes(data=True)])
@@ -206,7 +212,25 @@ class CardioNavEnv(gym.Env):
             waveform="coronary_diastolic",
         )
         self.hemo = HemodynamicField(self.digital_env, hemo_cfg)
-        if getattr(self, "network_enabled", False):
+        if self.clinical_realism:
+            from .clinical_bc import (
+                HUMAN_CORONARY_COMPLIANCE_CAD_PER_PA,
+                HUMAN_CORONARY_COMPLIANCE_HEALTHY_PER_PA,
+                ClinicalCoronaryLPN,
+            )
+
+            mid = self.digital_env._model_id_from_topology() or ""
+            comp = (
+                HUMAN_CORONARY_COMPLIANCE_CAD_PER_PA
+                if ("_CAD" in mid or "_SVGD" in mid)
+                else HUMAN_CORONARY_COMPLIANCE_HEALTHY_PER_PA
+            )
+            self.hemo.network = ClinicalCoronaryLPN(
+                self.hemo, compliance=comp, flow_scale=shift.flow_scale
+            )
+            self.hemo.network.sync_env_mean_flows(self.digital_env)
+            self.hemo.moving_walls = True
+        elif getattr(self, "network_enabled", False):
             from .network import PulseNetwork
             self.hemo.network = PulseNetwork(self.hemo)
             self.hemo.moving_walls = getattr(self, "moving_walls", False)

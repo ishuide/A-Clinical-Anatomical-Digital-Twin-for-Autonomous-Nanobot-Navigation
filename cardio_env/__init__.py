@@ -21,6 +21,15 @@ from cardio_env.benchmark import (
     run_episode,
     wilson_interval,
 )
+from cardio_env.clinical_bc import (
+    CLINICAL_RESTING_LCA_INFLOW_M3S,
+    HUMAN_CORONARY_COMPLIANCE_CAD_PER_PA,
+    HUMAN_CORONARY_COMPLIANCE_HEALTHY_PER_PA,
+    ClinicalCoronaryLPN,
+    SystemicCoronarySummary,
+    load_clinical_bc_data,
+    solve_systemic_coronary_lpn,
+)
 from cardio_env.digital_env import DigitalVascularEnv, GeometryQuery, VascularSegment
 from cardio_env.gym_env import OUTCOMES, CardioNavEnv, DistributionShiftConfig, SensedState
 from cardio_env.physics import (
@@ -48,12 +57,19 @@ from cardio_env.planners import (
 from cardio_env.viz import add_studio_lighting, compute_cardiac_camera, render_coronary_snapshot
 
 __all__ = [
+    "CLINICAL_RESTING_LCA_INFLOW_M3S",
     "EVAL_SEEDS",
+    "HUMAN_CORONARY_COMPLIANCE_CAD_PER_PA",
+    "HUMAN_CORONARY_COMPLIANCE_HEALTHY_PER_PA",
     "PATIENT_EVAL_MODELS",
     "PATIENT_TRAIN_MODELS",
     "TRAIN_SEEDS",
     "TUNING_SEEDS",
     "AggregateMetrics",
+    "ClinicalCoronaryLPN",
+    "SystemicCoronarySummary",
+    "load_clinical_bc_data",
+    "solve_systemic_coronary_lpn",
     "EpisodeResult",
     "aggregate",
     "evaluate_planners",

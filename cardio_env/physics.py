@@ -385,6 +385,7 @@ class MicrorobotConfig:
     max_force_n: float | None = None             # None -> derived from the magnetic parameters
     enable_brownian: bool = True
     enable_wall_hindrance: bool = True
+    enforce_mesh_containment: bool = False
     wall_margin_m: float = 0.0
     seed: int = 42
 
@@ -538,21 +539,37 @@ class MicrorobotSimulator:
 
     def _enforce_wall_constraint(self, pos: np.ndarray, t: float = 0.0) -> tuple[np.ndarray, GeometryQuery, bool]:
         """
-        Enforce lumen containment: d_perp <= R(s) - R_bot - wall_margin_m in the governing tube.
-        Runs up to two radial projections to handle curved sub-segment transitions.
+        Enforce lumen containment: d_perp <= R(s) - R_bot - wall_margin_m in the governing tube,
+        plus optional exact watertight CT surface-mesh containment when `enforce_mesh_containment`
+        is active and `env.has_surface_sdf` is available.
         Returns (constrained_pos, updated_query, collided).
         """
         cur_pos = pos
         collided = False
+        use_mesh = self.cfg.enforce_mesh_containment and getattr(self.env, "has_surface_sdf", False)
+        n_iters = 8 if use_mesh else 2
+        margin = self.cfg.radius_m + self.cfg.wall_margin_m
         geom = self.hemo.geometry_at(cur_pos, t)
-        for _ in range(2):
-            r_allowed = max(1e-7, geom.local_radius - self.cfg.radius_m - self.cfg.wall_margin_m)
-            if geom.radial_distance <= r_allowed + 1e-12:
+        for _ in range(n_iters):
+            r_allowed = max(1e-7, geom.local_radius - margin)
+            tube_ok = geom.radial_distance <= r_allowed + 1e-12
+            if not tube_ok:
+                collided = True
+                radial_dir = geom.radial_vector / max(geom.radial_distance, 1e-15)
+                cur_pos = geom.centerline_point + radial_dir * r_allowed
+                geom = self.hemo.geometry_at(cur_pos, t)
+            if not use_mesh:
+                if tube_ok:
+                    return cur_pos, geom, collided
+                continue
+            sdf_m, normal = self.env.surface_signed_distance(cur_pos)
+            gap = sdf_m + margin
+            if gap <= 1e-9 and tube_ok:
                 return cur_pos, geom, collided
-            collided = True
-            radial_dir = geom.radial_vector / max(geom.radial_distance, 1e-15)
-            cur_pos = geom.centerline_point + radial_dir * r_allowed
-            geom = self.hemo.geometry_at(cur_pos, t)
+            if gap > 1e-9:
+                collided = True
+                cur_pos = cur_pos - (gap + 1e-7) * normal
+                geom = self.hemo.geometry_at(cur_pos, t)
         return cur_pos, geom, collided
 
     def _mobility_split(self, geom: GeometryQuery) -> tuple[np.ndarray | None, float, float]:

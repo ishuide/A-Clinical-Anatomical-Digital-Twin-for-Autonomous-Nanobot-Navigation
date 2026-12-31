@@ -1,7 +1,7 @@
 # Agent instructions (Cardio-Env 2.0)
 
 ## Repository map
-- `cardio_env/`: core headless NumPy twin (`digital_env.py`, `physics.py`, `gym_env.py`, `planners.py`, `benchmark.py`, `viz.py`) plus optional/experimental extensions (`network.py`, `pulsing.py`, `anticipation.py`, `release.py`, `graph_rl.py`, `rl_ppo.py`). Importing `cardio_env` registers Gymnasium environment `CardioNav-v0`.
+- `cardio_env/`: core headless NumPy twin (`digital_env.py`, `physics.py`, `gym_env.py`, `planners.py`, `benchmark.py`, `viz.py`), clinical realism & 3D FEM CFD (`clinical_bc.py`, `cfd_3d.py`), plus optional/experimental extensions (`network.py`, `pulsing.py`, `anticipation.py`, `release.py`, `graph_rl.py`, `rl_ppo.py`). Importing `cardio_env` registers Gymnasium environment `CardioNav-v0`.
 - `scripts/`: VMR cohort importers/audits, benchmark/study runners, mutation check, and Blender replay scripts.
 - `tests/`: oracle-based pytest suite (`conftest.py` synthetic geometries, real exported coronary twin, network/pulsing/release/RL oracles).
 - `exported_assets/`: `coronary_topology.json`, `vmr_cohort/`, plus Blender-exported `.stl`/`.obj` meshes tracked via Git LFS (`.gitattributes`).
